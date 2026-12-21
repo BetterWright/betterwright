@@ -1137,3 +1137,82 @@ test("local models catalog summary and CLI report hardware fit cleanly", () => {
   const parsed = JSON.parse(cli.stdout);
   assert.ok(Array.isArray(parsed.models) && parsed.models.some((m: { id: string }) => m.id === "mistral-5-nano"));
 });
+
+test("space-separated --context parses cleanly, useLocalModel rolls back on failed readiness, and saved Vulkan plans switch offline", async () => {
+  const cli = spawnSync(process.execPath, [path.resolve("dist/bin/betterwright.js"), "local", "plan", "--context", "65536", "--json"], { encoding: "utf8" });
+  assert.notEqual(cli.stdout.trim(), "");
+  assert.doesNotMatch(cli.stdout + cli.stderr, /Use betterwright local setup/);
+
+  // Rollback: failed readiness check restores prior selection.json.
+  const home = makeTempDir("bw-local-use-rollback-");
+  const hw = { ...hardware(64, 32, "nvidia", process.platform === "darwin" ? "darwin" : "linux", 12), platform: process.platform, arch: process.arch };
+  if (process.platform === "darwin") {
+    hw.gpus[0] = { id: "MTL0", name: "Apple M4", memory: 64 * GIB, freeMemory: 64 * GIB, backend: "metal", vendor: "apple", compute: 0, uuid: "" };
+  }
+  const recA = recommendLocalModel(hw, { model: "ornith-9b", acceleration: "none" });
+  const recB = recommendLocalModel(hw, { model: "inkling-2-mini", acceleration: "none" });
+  const selectionFile = path.join(localRoot(home), "selection.json");
+  writeLocalJson(selectionFile, recA.plan);
+  const rtDir = runtimeDirectory(recB.plan, home);
+  fs.mkdirSync(rtDir, { recursive: true });
+  fs.writeFileSync(path.join(rtDir, process.platform === "win32" ? "llama-server.exe" : "llama-server"), "fixture");
+  fs.writeFileSync(path.join(rtDir, ".ready"), "b00000-stale");
+  for (const { artifact: file, directory } of localInstallArtifacts(recB.plan, home)) {
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, file.name), "stub");
+  }
+  await assert.rejects(
+    useLocalModel({ model: "inkling-2-mini", acceleration: "none" }, home, {
+      detect: async () => hw,
+      status: async () => ({ running: false, ready: false }),
+      verify: async () => true,
+    }),
+    /runtime verification failed/i,
+  );
+  assert.equal(readLocalPlan(home)?.modelId, recA.plan.modelId);
+
+  // Saved plan reuse: Vulkan-installed muse-glimmer-1.5 switches even when native detection reports ROCm.
+  const amdHome = makeTempDir("bw-local-use-vulkan-");
+  const vulkanHw = { platform: "linux", arch: "x64", memory: 64 * GIB,
+    gpus: [{ id: "Vulkan0", name: "AMD RX 7900 XTX", memory: 24 * GIB, freeMemory: 24 * GIB, backend: "vulkan" as const, vendor: "amd" as const, compute: 0, uuid: "" }] };
+  const rocmHw = { platform: "linux", arch: "x64", memory: 64 * GIB,
+    gpus: [{ id: "ROCm0", name: "AMD Instinct", memory: 24 * GIB, freeMemory: 24 * GIB, backend: "rocm" as const, vendor: "amd" as const, compute: 0, uuid: "", gfx: "gfx90a" }] };
+  const savedVulkan = recommendLocalModel(vulkanHw, { model: "muse-glimmer-1.5", acceleration: "none" }).plan;
+  const savedModel = localModel(savedVulkan), origFiles = savedModel.files;
+  try {
+    savedModel.files = [artifact];
+    writeLocalJson(path.join(localRoot(amdHome), "plans", `${localPlanId(savedVulkan)}.json`), savedVulkan);
+    const vRtDir = runtimeDirectory(savedVulkan, amdHome);
+    fs.mkdirSync(vRtDir, { recursive: true });
+    fs.writeFileSync(path.join(vRtDir, "llama-server"), "fixture");
+    fs.writeFileSync(path.join(vRtDir, ".ready"), LLAMA_VERSION);
+    const vModelDir = modelDirectory(savedVulkan, amdHome);
+    fs.mkdirSync(vModelDir, { recursive: true });
+    fs.writeFileSync(path.join(vModelDir, artifact.name), bytes);
+    const switched = await useLocalModel({ model: "muse-glimmer-1.5" }, amdHome, {
+      detect: async () => rocmHw,
+      status: async () => ({ running: false, ready: false }),
+    });
+    assert.equal(switched.plan.gpu.backend, "vulkan");
+    assert.equal(readLocalPlan(amdHome)?.modelId, "muse-glimmer-1.5");
+  } finally {
+    savedModel.files = origFiles;
+  }
+
+  // MoE offload setup preserves reduced GPU VRAM budget instead of rejecting on full weight size.
+  const offloadHome = makeTempDir("bw-local-moe-setup-");
+  const offloadHw = hardware(96, 24, "nvidia", "linux", 8.9);
+  const offloadRec = await setupLocalAI({ model: "mistral-5-nano", acceleration: "none", moeOffload: true }, offloadHome, quiet, {
+    detect: async () => offloadHw,
+    installLlama: async () => "/fake/llama-server",
+    probe: async () => "  CUDA0: nvidia test GPU (24576 MiB, 24576 MiB free)",
+    disk: async () => ({ available: 200 * GIB, required: 60 * GIB }),
+    installRuntime: async () => "/fake/llama-server",
+    download: async () => "/fake/weights.gguf",
+    connect: async () => ({ baseURL: "http://127.0.0.1:1/v1", apiKey: "k", model: "betterwright-local", modelId: "mistral-5-nano", started: true }),
+    verify: async () => {},
+    status: async () => ({ running: false, ready: false }),
+  });
+  assert.equal(offloadRec.plan.moeOffload, true);
+  assert.ok(offloadRec.vramBytes < 24 * GIB);
+});

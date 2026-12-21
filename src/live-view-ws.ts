@@ -120,8 +120,13 @@ export function upgradeWebSocket(request, socket) {
     close(code = 1000, reason = "") {
       if (open && !closeSent) {
         closeSent = true;
+        // RFC 6455 §7.4.1 forbids sending pseudo-codes 1005, 1006, or 1015 on the wire.
+        const wireCode =
+          code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015
+            ? code
+            : 1000;
         const body = Buffer.alloc(2 + Buffer.byteLength(reason));
-        body.writeUInt16BE(code, 0);
+        body.writeUInt16BE(wireCode, 0);
         body.write(reason, 2);
         try {
           socket.write(encodeFrame(OP_CLOSE, body));
@@ -211,7 +216,11 @@ export function upgradeWebSocket(request, socket) {
       } else if (opcode === OP_CLOSE) {
         const code = payload.length >= 2 ? payload.readUInt16BE(0) : 1005;
         const reason = payload.length > 2 ? payload.subarray(2).toString("utf8") : "";
-        connection.close(code < 1000 || code > 4999 ? 1000 : code, "");
+        const replyCode =
+          payload.length >= 2 && code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015
+            ? code
+            : 1000;
+        connection.close(replyCode, "");
         finish(code, reason);
         socket.destroy();
         return;

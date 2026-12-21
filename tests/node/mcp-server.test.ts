@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -1208,5 +1209,43 @@ test("MCP Streamable HTTP server handles initialize, tools/list, tools/call, and
     assert.match(callBody, /ran:return 42/);
   } finally {
     await server.close();
+  }
+});
+
+test("MCP Streamable HTTP enforces bounded session eviction and CLI rejects invalid --http ports", async () => {
+  const browser = { vault: false, async run() { return { ok: true, result: "ok", artifacts: [] }; }, async close() {} };
+  const server = await startMcpHttpServer({ BETTERWRIGHT_DOWNLOAD_POLICY: "deny" }, { port: 0, browser, maxSessions: 1 });
+  try {
+    const init = async (id: number) => {
+      const res = await fetch(server.url, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "c", version: "1" } } }),
+      });
+      await res.text();
+      return res.headers.get("mcp-session-id");
+    };
+    const first = await init(1);
+    const second = await init(2);
+    assert.ok(first && second && first !== second);
+    // First session was evicted when second initialized under maxSessions: 1.
+    const stale = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-session-id": first },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }),
+    });
+    assert.equal(stale.status, 404);
+  } finally {
+    await server.close();
+  }
+
+  for (const args of [
+    ["dist/bin/betterwright.js", "mcp", "--http=-1"],
+    ["dist/bin/betterwright.js", "mcp", "--http", "-1"],
+    ["dist/bin/betterwright.js", "mcp", "--http="],
+  ]) {
+    const cli = spawnSync(process.execPath, args, { encoding: "utf8" });
+    assert.equal(cli.status, 1, `expected exit 1 for ${args.join(" ")}, got ${cli.status}: ${cli.stderr}`);
+    assert.match(cli.stderr, /Invalid --http port/);
   }
 });

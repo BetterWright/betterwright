@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { flagValue, positionalArgs } from "./cli-flags.js";
 import { defaultHome } from "./home.js";
-import { detectLocalHardware, draftDirectory, GIB, hasLocalSelection, isSupportedLocalHost, type LocalSetupOptions, localCatalogSummary, localInstallArtifacts, localModel, localModelDraft, localModelRequestProfile, localModelVramBytes, localPlanId, localRoot, modelDirectory, parseLlamaDevices, readLocalPlan, recommendLocalModel,
+import { decodeLocalPlan, detectLocalHardware, draftDirectory, GIB, hasLocalSelection, isSupportedLocalHost, type LocalPlan, type LocalSetupOptions, localCatalogSummary, localInstallArtifacts, localModel, localModelDraft, localModelRequestProfile, localModelVramBytes, localPlanId, localRoot, modelDirectory, parseLlamaDevices, readLocalPlan, recommendLocalModel,
   runLocalProbe, writeLocalJson } from "./local-ai.js";
 import { checkLocalDisk, downloadLocalArtifact, hasReadyLocalInstallation, installLlamaRuntime, installLocalRuntime, LOCAL_ROCM_ARCHIVES, type LocalLog, llamaRuntimeEnvironment, localRuntimeEnvironment, localRuntimeExecutable, runtimeDirectory, verifyLocalArtifact, withLocalLock } from "./local-ai-install.js";
 import { configuredLocalConnection, ensureLocalService, type LocalConnection, localServerArguments, localServiceStatus, stopLocalService, stopLocalServiceIfOwned } from "./local-ai-service.js";
@@ -141,7 +141,12 @@ export async function setupLocalAI(options: LocalSetupOptions, home = defaultHom
         const artifacts = localInstallArtifacts(plan, home);
         recommendation.downloadBytes = artifacts.reduce((sum, item) => sum + item.artifact.bytes, 0);
         const draftBytes = recommendation.downloadBytes - model.files.reduce((sum, f) => sum + f.bytes, 0);
-        recommendation.vramBytes = localModelVramBytes(model) + Math.max(0, draftBytes);
+        const rawVram = localModelVramBytes(model);
+        const gpuBudget = plan.gpu.memory - 4 * GIB;
+        const effectiveModelVram = plan.moeOffload && rawVram > gpuBudget
+          ? Math.min(rawVram, Math.max(14 * GIB, plan.gpu.memory - 6 * GIB))
+          : rawVram;
+        recommendation.vramBytes = effectiveModelVram + Math.max(0, draftBytes);
         if (plan.accelerationTuned) recommendation.reason = `The saved speed check on this hardware selected ${plan.acceleration}. Model quality and the reserved memory budget are unchanged.`;
       };
       updateRecommendation();
@@ -241,6 +246,36 @@ function pruneEmptyParents(start: string, stopAt: string) {
   }
 }
 
+function findSavedInstalledPlan(
+  options: LocalSetupOptions,
+  hardware: Awaited<ReturnType<typeof detectLocalHardware>>,
+  home: string,
+): LocalPlan | null {
+  const plansDir = path.join(localRoot(home), "plans");
+  if (!fs.existsSync(plansDir)) return null;
+  const candidates: Array<{ plan: LocalPlan; mtimeMs: number }> = [];
+  for (const entry of fs.readdirSync(plansDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = path.join(plansDir, entry.name);
+    try {
+      const plan = decodeLocalPlan(JSON.parse(fs.readFileSync(file, "utf8")));
+      if (plan.platform !== hardware.platform || plan.arch !== hardware.arch) continue;
+      if (plan.modelId !== options.model) continue;
+      if (options.quant && plan.quant.toLowerCase() !== options.quant.toLowerCase()) continue;
+      if (options.acceleration && options.acceleration !== "auto" && plan.acceleration !== options.acceleration) continue;
+      if (options.context !== undefined && plan.context !== Number(options.context)) continue;
+      if (options.moeOffload && !plan.moeOffload) continue;
+      const present = localInstallArtifacts(plan, home).every(({ artifact, directory }) =>
+        fs.existsSync(path.join(directory, artifact.name)),
+      );
+      if (!present) continue;
+      candidates.push({ plan, mtimeMs: fs.statSync(file).mtimeMs });
+    } catch { /* Ignore unreadable or outdated plan files. */ }
+  }
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return candidates[0]?.plan || null;
+}
+
 /** Switch selection.json to an already-downloaded, checksum-verified model
  * with zero network downloads. */
 export async function useLocalModel(
@@ -252,7 +287,7 @@ export async function useLocalModel(
   const detect = dependencies.detect || detectLocalHardware;
   const status = dependencies.status || localServiceStatus;
   const verify = dependencies.verify || verifyLocalArtifact;
-  return withLocalLock(home, "setup", async () => {
+  return withLocalLock(home, "setup", () => withLocalLock(home, "lifecycle", async () => {
     const running = await status(home);
     if (running.error) throw new Error(running.error);
     let saved: ReturnType<typeof readLocalPlan> = null;
@@ -261,7 +296,18 @@ export async function useLocalModel(
     if (!hardware.gpus.length && saved && saved.platform === hardware.platform && saved.arch === hardware.arch) {
       hardware = { ...hardware, gpus: [saved.gpu] };
     }
-    const recommendation = recommendLocalModel(hardware, options);
+    const installedPlan = findSavedInstalledPlan(options, hardware, home);
+    const recommendation = installedPlan
+      ? {
+          plan: installedPlan,
+          model: localModel(installedPlan),
+          downloadBytes: localInstallArtifacts(installedPlan, home).reduce((sum, item) => sum + item.artifact.bytes, 0),
+          vramBytes: localModelVramBytes(localModel(installedPlan)),
+          reserveBytes: 0,
+          acceleratorReserveBytes: 0,
+          reason: `Reusing saved local installation for ${installedPlan.modelId} (${installedPlan.quant}, ${installedPlan.gpu.backend}).`,
+        }
+      : recommendLocalModel(hardware, options);
     const { plan } = recommendation;
     if (running.running && running.planId !== localPlanId(plan)) {
       throw new Error("Another managed local model is running. Run betterwright local stop before switching models.");
@@ -278,12 +324,16 @@ export async function useLocalModel(
         throw new Error(`Model ${plan.modelId} (${plan.quant}) is not completely downloaded and verified on disk. Run betterwright local setup --model ${plan.modelId} to install it.`);
       }
     }
-    writeLocalJson(path.join(localRoot(home), "selection.json"), plan);
+    const selectionFile = path.join(localRoot(home), "selection.json");
+    const previousSelection = fs.existsSync(selectionFile) ? fs.readFileSync(selectionFile) : null;
+    writeLocalJson(selectionFile, plan);
     if (!hasReadyLocalInstallation(home)) {
-      throw new Error(`Switched selection to ${plan.modelId}, but runtime verification failed. Run betterwright local setup --model ${plan.modelId}.`);
+      if (previousSelection !== null) fs.writeFileSync(selectionFile, previousSelection, { mode: 0o600 });
+      else fs.rmSync(selectionFile, { force: true });
+      throw new Error(`Could not switch selection to ${plan.modelId}: runtime verification failed. Run betterwright local setup --model ${plan.modelId}.`);
     }
     return recommendation;
-  });
+  }, 10_000));
 }
 
 export interface RemoveLocalModelsOptions {
@@ -303,7 +353,7 @@ export async function removeLocalModels(
     throw new Error("Use exactly one target: betterwright local rm <model>, betterwright local rm --unused, or betterwright local rm --all.");
   }
   const status = dependencies.status || localServiceStatus;
-  return withLocalLock(home, "setup", async () => {
+  return withLocalLock(home, "setup", () => withLocalLock(home, "lifecycle", async () => {
     const running = await status(home);
     if (running.error) throw new Error(running.error);
     let activePlan: ReturnType<typeof readLocalPlan> = null;
@@ -379,7 +429,7 @@ export async function removeLocalModels(
       removePath(draftsRoot, "drafts");
     }
     return { removed, reclaimedBytes, clearedSelection };
-  });
+  }, 10_000));
 }
 
 export async function runLocalCommand(args: string[], { home = defaultHome(), log = console.log }: { home?: string; log?: LocalLog } = {}): Promise<number> {

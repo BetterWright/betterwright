@@ -76,6 +76,10 @@ export interface McpServerOptions {
   path?: string;
   /** Allow binding Streamable HTTP to non-loopback hosts. */
   allowRemote?: boolean;
+  /** Maximum retained HTTP sessions before evicting the oldest idle session (default `64`). */
+  maxSessions?: number;
+  /** Idle HTTP session expiry in milliseconds (default `1800000` / 30 minutes). */
+  sessionIdleMs?: number;
   /** Abort signal to stop an HTTP MCP server cleanly. */
   signal?: AbortSignal;
   /** Log callback for startup messages (defaults to stderr). */

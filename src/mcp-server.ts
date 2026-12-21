@@ -771,7 +771,31 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
   const handlers = createMcpHandlers({ browser, downloadPolicy, liveView: liveViewFromEnv(env) });
   const version = require("../../package.json").version;
 
-  const sessions = new Map<string, { server: any; transport: any }>();
+  const maxSessions =
+    isNumber(options.maxSessions) && Number.isInteger(options.maxSessions) && options.maxSessions > 0
+      ? options.maxSessions
+      : 64;
+  const sessionIdleMs =
+    isNumber(options.sessionIdleMs) && options.sessionIdleMs > 0
+      ? options.sessionIdleMs
+      : 30 * 60_000;
+  const sessions = new Map<string, { server: any; transport: any; lastActivity: number }>();
+  const dropSession = (id: string) => {
+    const entry = sessions.get(id);
+    if (!entry) return;
+    sessions.delete(id);
+    void entry.transport.close().catch(() => {});
+    void entry.server.close().catch(() => {});
+  };
+  const sweepIdleSessions = () => {
+    const cutoff = Date.now() - sessionIdleMs;
+    for (const [id, entry] of sessions) {
+      if (entry.lastActivity < cutoff) dropSession(id);
+    }
+  };
+  const sweepInterval = setInterval(sweepIdleSessions, Math.min(60_000, Math.max(1_000, Math.floor(sessionIdleMs / 2))));
+  sweepInterval.unref?.();
+
   const createSessionServer = () => {
     const server = new Server(
       { name: "betterwright", version },
@@ -799,6 +823,7 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
       const sessionId = isString(headerSessionId) ? headerSessionId : undefined;
       if (sessionId && sessions.has(sessionId)) {
         const existing = sessions.get(sessionId);
+        existing.lastActivity = Date.now();
         await existing.transport.handleRequest(req, res);
         return;
       }
@@ -812,11 +837,24 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
         res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Missing mcp-session-id header" }, id: null }));
         return;
       }
+      sweepIdleSessions();
+      while (sessions.size >= maxSessions) {
+        let oldestId: string | null = null;
+        let oldestAt = Number.POSITIVE_INFINITY;
+        for (const [id, entry] of sessions) {
+          if (entry.lastActivity < oldestAt) {
+            oldestAt = entry.lastActivity;
+            oldestId = id;
+          }
+        }
+        if (!oldestId) break;
+        dropSession(oldestId);
+      }
       const server = createSessionServer();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { server, transport });
+          sessions.set(id, { server, transport, lastActivity: Date.now() });
         },
         onsessionclosed: (id) => {
           sessions.delete(id);
@@ -852,6 +890,7 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
   const close = async () => {
     if (closed) return;
     closed = true;
+    clearInterval(sweepInterval);
     for (const entry of sessions.values()) {
       await entry.transport.close().catch(() => {});
       await entry.server.close().catch(() => {});
