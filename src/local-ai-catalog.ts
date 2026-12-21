@@ -6,7 +6,16 @@ export interface LocalArtifact {
   bytes: number;
   sha256: string;
   url: string;
-  subdirectory?: "mtp";
+  subdirectory?: string;
+  role?: "weights" | "shard" | "mmproj" | "engram";
+}
+export interface LocalDraft {
+  repository?: string;
+  revision?: string;
+  specType: "draft-mtp" | "draft-dflash2" | "draft-dspark";
+  draftMax: number;
+  workspaceBytes?: number;
+  files: LocalArtifact[];
 }
 export interface LocalModel {
   id: string;
@@ -18,8 +27,746 @@ export interface LocalModel {
   revision: string;
   files: LocalArtifact[];
   mtp: boolean;
+  maxContext?: number;
+  drafts?: Partial<Record<"mtp" | "dflash2" | "dspark", LocalDraft>>;
 }
 export const LOCAL_MODELS: LocalModel[] = [
+  {
+    "id": "mistral-5-nano",
+    "name": "Mistral 5 Nano Preview",
+    "quant": "UD-IQ3_XXS",
+    "bits": 3.5,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+    "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "mtp": {
+        "specType": "draft-mtp",
+        "draftMax": 3,
+        "files": [
+          {
+            "name": "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
+            "bytes": 3530492736,
+            "sha256": "634a6f417421b99bc16e02e1844e55b352406de3adbbd84e4df6fbb536ba69ce",
+            "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf",
+        "bytes": 41400149536,
+        "sha256": "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-F16.gguf",
+        "bytes": 3339516384,
+        "sha256": "35d858593cc3a0e5a235e830a02a1aa01956e7f9ffc515475902eef2ae8776c0",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/mmproj-F16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "mistral-5-nano",
+    "name": "Mistral 5 Nano Preview",
+    "quant": "UD-Q4_K_XL",
+    "bits": 4,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+    "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "mtp": {
+        "specType": "draft-mtp",
+        "draftMax": 3,
+        "files": [
+          {
+            "name": "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
+            "bytes": 3530492736,
+            "sha256": "634a6f417421b99bc16e02e1844e55b352406de3adbbd84e4df6fbb536ba69ce",
+            "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
+        "bytes": 49524185280,
+        "sha256": "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
+        "subdirectory": "UD-Q4_K_XL",
+        "role": "weights"
+      },
+      {
+        "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf",
+        "bytes": 3858659584,
+        "sha256": "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf",
+        "subdirectory": "UD-Q4_K_XL",
+        "role": "shard"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 3375479264,
+        "sha256": "6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "mistral-5-nano",
+    "name": "Mistral 5 Nano Preview",
+    "quant": "UD-Q8_K_XL",
+    "bits": 8,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+    "revision": "230bd63684ec5070de38c6feecec8ce2767de429",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "mtp": {
+        "specType": "draft-mtp",
+        "draftMax": 3,
+        "files": [
+          {
+            "name": "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
+            "bytes": 3530492736,
+            "sha256": "634a6f417421b99bc16e02e1844e55b352406de3adbbd84e4df6fbb536ba69ce",
+            "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf",
+        "bytes": 49963182176,
+        "sha256": "6ec65a7884ab65aa334d30bdfd8f918a779ee9d35745221f1950abf883701392",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf",
+        "subdirectory": "UD-Q8_K_XL",
+        "role": "weights"
+      },
+      {
+        "name": "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf",
+        "bytes": 8061577568,
+        "sha256": "9186494fce5b6b12c1dd8a3dfc8ce05d28cc10bd8b6d5e82c95be21d1b286c26",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf",
+        "subdirectory": "UD-Q8_K_XL",
+        "role": "shard"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 3375479264,
+        "sha256": "6bbdcc3e5c69bc909d19fbd9f7eaaf35096018354398ec723198d932b0b1087b",
+        "url": "https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/resolve/230bd63684ec5070de38c6feecec8ce2767de429/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "muse-glimmer-1.5",
+    "name": "Muse Glimmer 1.5 30B",
+    "quant": "UD-Q4_K_XL",
+    "bits": 4,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+    "revision": "3fd47b689ebdc2e160b537717cae869a85e1811a",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 15,
+        "files": [
+          {
+            "name": "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+            "bytes": 1883987232,
+            "sha256": "06617fd223cfaaa9ced6eb06d926a63e28b91f3ddfe9601de39933203f0e4be9",
+            "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf",
+        "bytes": 15686273120,
+        "sha256": "638bff03d01a73b9a6efb869f8044e629f42664e947d1fc41956cdc192d584fa",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+        "bytes": 2055298080,
+        "sha256": "c4710bf65bd1434e801932207a8912944b0b00153c748949fd76b266f7e5eb48",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "muse-glimmer-1.5",
+    "name": "Muse Glimmer 1.5 30B",
+    "quant": "UD-Q5_K_XL",
+    "bits": 5,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+    "revision": "3fd47b689ebdc2e160b537717cae869a85e1811a",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 15,
+        "files": [
+          {
+            "name": "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+            "bytes": 1883987232,
+            "sha256": "06617fd223cfaaa9ced6eb06d926a63e28b91f3ddfe9601de39933203f0e4be9",
+            "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Muse-Glimmer-1.5-30B-UD-Q5_K_XL.gguf",
+        "bytes": 21777060128,
+        "sha256": "875403b2b9fa8764ad62953b323f196814361ef3067f50e645f329f31869cb54",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-Q5_K_XL.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-Muse-Glimmer-1.5-30B-BF16.gguf",
+        "bytes": 3852786720,
+        "sha256": "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "muse-glimmer-1.5",
+    "name": "Muse Glimmer 1.5 30B",
+    "quant": "UD-Q6_K_XL",
+    "bits": 6,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+    "revision": "3fd47b689ebdc2e160b537717cae869a85e1811a",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 15,
+        "files": [
+          {
+            "name": "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+            "bytes": 2959526912,
+            "sha256": "39f9f578c3a57b6280387c65c9f7092ec25d9c72239a3656506bd666c2d2e164",
+            "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/dflash/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+            "subdirectory": "dflash"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf",
+        "bytes": 26245435936,
+        "sha256": "0ebdc4f468f57a18a26afb9bb1d62cef9afb8d98d88c2dc669a6632412606bfc",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-Muse-Glimmer-1.5-30B-BF16.gguf",
+        "bytes": 3852786720,
+        "sha256": "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "muse-glimmer-1.5",
+    "name": "Muse Glimmer 1.5 30B",
+    "quant": "Q8_0",
+    "bits": 8,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+    "revision": "3fd47b689ebdc2e160b537717cae869a85e1811a",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 15,
+        "files": [
+          {
+            "name": "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+            "bytes": 2959526912,
+            "sha256": "39f9f578c3a57b6280387c65c9f7092ec25d9c72239a3656506bd666c2d2e164",
+            "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/dflash/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+            "subdirectory": "dflash"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Muse-Glimmer-1.5-30B-Q8_0.gguf",
+        "bytes": 29612982336,
+        "sha256": "3ecb6a111c87cd1ebf51898b2f5472d2d4faeb639ca9dfa058d34fac19a3e77f",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-Q8_0.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-Muse-Glimmer-1.5-30B-BF16.gguf",
+        "bytes": 3852786720,
+        "sha256": "96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057",
+        "url": "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b",
+    "name": "Qwen4-35B-A3B",
+    "quant": "UD-IQ3_S",
+    "bits": 3.5,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "files": [
+          {
+            "name": "dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "bytes": 431124544,
+            "sha256": "641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c",
+            "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "subdirectory": "MTP"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-UD-IQ3_S-00001-of-00002.gguf",
+        "bytes": 18288935008,
+        "sha256": "f90fbe8b2910dab37fb5302320f68282c760370834011f3b914f07641f02380b",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_S/Qwen4-35B-A3B-UD-IQ3_S-00001-of-00002.gguf",
+        "subdirectory": "UD-IQ3_S",
+        "role": "weights"
+      },
+      {
+        "name": "Qwen4-35B-A3B-UD-IQ3_S-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ3_S/Qwen4-35B-A3B-UD-IQ3_S-00002-of-00002.gguf",
+        "subdirectory": "UD-IQ3_S",
+        "role": "engram"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b",
+    "name": "Qwen4-35B-A3B",
+    "quant": "UD-Q3_K_XL",
+    "bits": 3.8,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "files": [
+          {
+            "name": "dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "bytes": 431124544,
+            "sha256": "641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c",
+            "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "subdirectory": "MTP"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf",
+        "bytes": 19360743520,
+        "sha256": "8f74f0d5a9dda914c5dc2046249002d529cdbb84155559514921779d68b61810",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf",
+        "subdirectory": "UD-Q3_K_XL",
+        "role": "weights"
+      },
+      {
+        "name": "Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00002-of-00002.gguf",
+        "subdirectory": "UD-Q3_K_XL",
+        "role": "engram"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b",
+    "name": "Qwen4-35B-A3B",
+    "quant": "UD-Q4_K_XL",
+    "bits": 4,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "files": [
+          {
+            "name": "dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "bytes": 431124544,
+            "sha256": "641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c",
+            "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "subdirectory": "MTP"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "bytes": 24719106144,
+        "sha256": "df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+        "subdirectory": "UD-Q4_K_XL",
+        "role": "weights"
+      },
+      {
+        "name": "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "bytes": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+        "subdirectory": "UD-Q4_K_XL",
+        "role": "engram"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b",
+    "name": "Qwen4-35B-A3B",
+    "quant": "UD-Q5_K_XL",
+    "bits": 5,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "files": [
+          {
+            "name": "dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "bytes": 431124544,
+            "sha256": "641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c",
+            "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "subdirectory": "MTP"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf",
+        "bytes": 27838636640,
+        "sha256": "22db74d363c3e30d1c5d6aee2a73cecbf845cb4d072119bafe2b942cd26639a3",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf",
+        "subdirectory": "UD-Q5_K_XL",
+        "role": "weights"
+      },
+      {
+        "name": "Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf",
+        "bytes": 15360344256,
+        "sha256": "936673997e4764f046df6db5b59875c26b2b7cd0dfeb4e369458b02bb9c2f25e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf",
+        "subdirectory": "UD-Q5_K_XL",
+        "role": "engram"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b",
+    "name": "Qwen4-35B-A3B",
+    "quant": "UD-Q6_K_XL",
+    "bits": 6,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "files": [
+          {
+            "name": "dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "bytes": 431124544,
+            "sha256": "641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c",
+            "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "subdirectory": "MTP"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf",
+        "bytes": 30450999392,
+        "sha256": "106ea147064cf7844dd3c078c294542cdf71280bb71cd9fed33a3cfebbf41f33",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00001-of-00002.gguf",
+        "subdirectory": "UD-Q6_K_XL",
+        "role": "weights"
+      },
+      {
+        "name": "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q6_K_XL/Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf",
+        "subdirectory": "UD-Q6_K_XL",
+        "role": "engram"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "qwen4-35b",
+    "name": "Qwen4-35B-A3B",
+    "quant": "Q8_0",
+    "bits": 8,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    "mtp": true,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "files": [
+          {
+            "name": "dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "bytes": 431124544,
+            "sha256": "641fb7844ce537112ac48b6a73d24dc5069eddb206e8a4f9e2fe21511640546c",
+            "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf",
+            "subdirectory": "MTP"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+        "bytes": 38232743776,
+        "sha256": "6c05843b3969dfe5cddd363859390cbd3c945442feee71928c03a15ac539ba04",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+        "subdirectory": "Q8_0",
+        "role": "weights"
+      },
+      {
+        "name": "Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf",
+        "bytes": 21760487616,
+        "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf",
+        "subdirectory": "Q8_0",
+        "role": "engram"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 902822144,
+        "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+        "url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "inkling-2-mini",
+    "name": "Inkling 2 Mini",
+    "quant": "IQ3_S",
+    "bits": 3.5,
+    "runtime": "llama.cpp",
+    "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+    "revision": "f0da1097633dd7c2f5733e4077cff861be122245",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dspark": {
+        "specType": "draft-dspark",
+        "draftMax": 3,
+        "files": [
+          {
+            "name": "dspark-Inkling-2-Mini-Q8_0.gguf",
+            "bytes": 404128576,
+            "sha256": "7cca0010feae71c25c8530b202e05fd9d1eae09f635ae4f5f31b9f20470e8c48",
+            "url": "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/f0da1097633dd7c2f5733e4077cff861be122245/dspark-Inkling-2-Mini-Q8_0.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "bytes": 11425259648,
+        "sha256": "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
+        "url": "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/f0da1097633dd7c2f5733e4077cff861be122245/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-Inkling-2-Mini-BF16.gguf",
+        "bytes": 641806176,
+        "sha256": "4f8608d079a581c585b502b456630d935066e2382c53aa4b2aef0a231505b4ba",
+        "url": "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/f0da1097633dd7c2f5733e4077cff861be122245/mmproj-Inkling-2-Mini-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "inkling-2-mini",
+    "name": "Inkling 2 Mini",
+    "quant": "UD-Q4_K_XL",
+    "bits": 4,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Inkling-2-Mini-GGUF",
+    "revision": "8078d149286eec7193795413b9e0643da6d11fa1",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dspark": {
+        "specType": "draft-dspark",
+        "draftMax": 3,
+        "files": [
+          {
+            "name": "dspark-Inkling-2-Mini-Q8_0.gguf",
+            "bytes": 503889952,
+            "sha256": "3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0",
+            "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/dspark-Inkling-2-Mini-Q8_0.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+        "bytes": 17629760736,
+        "sha256": "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3",
+        "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/Inkling-2-Mini-UD-Q4_K_XL.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 641805760,
+        "sha256": "2c165c78790e78a3f45a2d1e9e931083e52ee69d45ff2a0dc9c281fdf1a666e7",
+        "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
+  {
+    "id": "inkling-2-mini",
+    "name": "Inkling 2 Mini",
+    "quant": "UD-Q8_K_XL",
+    "bits": 8,
+    "runtime": "llama.cpp",
+    "repository": "unsloth/Inkling-2-Mini-GGUF",
+    "revision": "8078d149286eec7193795413b9e0643da6d11fa1",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dspark": {
+        "specType": "draft-dspark",
+        "draftMax": 3,
+        "files": [
+          {
+            "name": "dspark-Inkling-2-Mini-Q8_0.gguf",
+            "bytes": 503889952,
+            "sha256": "3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0",
+            "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/dspark-Inkling-2-Mini-Q8_0.gguf"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "bytes": 22867452896,
+        "sha256": "2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68",
+        "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "role": "weights"
+      },
+      {
+        "name": "mmproj-BF16.gguf",
+        "bytes": 641805760,
+        "sha256": "2c165c78790e78a3f45a2d1e9e931083e52ee69d45ff2a0dc9c281fdf1a666e7",
+        "url": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/8078d149286eec7193795413b9e0643da6d11fa1/mmproj-BF16.gguf",
+        "role": "mmproj"
+      }
+    ]
+  },
   {
     "id": "qwen-27b-escha",
     "name": "Qwen3.8-27B Escha W2 Vision",
@@ -1015,6 +1762,138 @@ export const LOCAL_MODELS: LocalModel[] = [
         "bytes": 6722759,
         "sha256": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
         "url": "https://huggingface.co/Qwen/Qwen3.8-27B-FP8/resolve/017b9c7af6b5689d5dd426a76e0bc077eb5ca20a/vocab.json"
+      }
+    ]
+  },
+  {
+    "id": "muse-glimmer-1.5-nvfp4",
+    "name": "Muse Glimmer 1.5 30B NVFP4 (vLLM)",
+    "quant": "NVFP4",
+    "bits": 4,
+    "runtime": "vllm",
+    "repository": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
+    "revision": "10be8b0abc62ea899ac715f7d9ad29517b203604",
+    "mtp": false,
+    "maxContext": 131072,
+    "drafts": {
+      "dflash2": {
+        "repository": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+        "revision": "29586efd3008f8df8f0c6fd573ec283e3cd85e43",
+        "specType": "draft-dflash2",
+        "draftMax": 7,
+        "workspaceBytes": 2147483648,
+        "files": [
+          {
+            "name": "config.json",
+            "bytes": 1473,
+            "sha256": "f9fc7c8777e92da5c9802b34b0940f57500080cb78f413ac59a867b2c6e45b53",
+            "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant/resolve/29586efd3008f8df8f0c6fd573ec283e3cd85e43/config.json"
+          },
+          {
+            "name": "hf_quant_config.json",
+            "bytes": 333,
+            "sha256": "fcb7a7553b54ad019a26b22b97ec0adac44c7144d0504f1f1ff124e17acfb397",
+            "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant/resolve/29586efd3008f8df8f0c6fd573ec283e3cd85e43/hf_quant_config.json"
+          },
+          {
+            "name": "model.safetensors",
+            "bytes": 1870223840,
+            "sha256": "afc273ea55477d3a64e32082ad3b06f4b55004146d4f7e96e4f990eef0a07cfe",
+            "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant/resolve/29586efd3008f8df8f0c6fd573ec283e3cd85e43/model.safetensors"
+          },
+          {
+            "name": "model.safetensors.index.json",
+            "bytes": 9831,
+            "sha256": "0d7703c703be551e4c570f26189fc97e44ab3d14f13a5d4ec10f80feb0c37bc2",
+            "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant/resolve/29586efd3008f8df8f0c6fd573ec283e3cd85e43/model.safetensors.index.json"
+          }
+        ]
+      }
+    },
+    "files": [
+      {
+        "name": "chat_template.jinja",
+        "bytes": 17034,
+        "sha256": "ea996e9c9830d740c1527fbd51a3dd88ef2633bbfce9a6e969b2d617af5f5be3",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/chat_template.jinja"
+      },
+      {
+        "name": "config.json",
+        "bytes": 93229,
+        "sha256": "9d3946613433099a0ef754071e75d04ffec69cc844d839bd2c91602bc9fa869e",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/config.json"
+      },
+      {
+        "name": "generation_config.json",
+        "bytes": 178,
+        "sha256": "2d4f50d0d337945659503d0f6398e624cb38b7d43f9efb61272dac9851c6cff9",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/generation_config.json"
+      },
+      {
+        "name": "hf_quant_config.json",
+        "bytes": 88082,
+        "sha256": "40ee23b2b9371dd31100261f0e070316a8b95f3e7675224fc7716bebe1fc87d8",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/hf_quant_config.json"
+      },
+      {
+        "name": "model-00001-of-00005.safetensors",
+        "bytes": 4453729620,
+        "sha256": "577b775ce43d7b3d25bc5e4ee0e7d816ec7ad5c0c9228e1381c6c8bb4c426ebc",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/model-00001-of-00005.safetensors"
+      },
+      {
+        "name": "model-00002-of-00005.safetensors",
+        "bytes": 4486716256,
+        "sha256": "902df414111bb503977d1f9b37543d4bd4e97790344dfe4729e61f0952cb383d",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/model-00002-of-00005.safetensors"
+      },
+      {
+        "name": "model-00003-of-00005.safetensors",
+        "bytes": 4486716240,
+        "sha256": "e7f1b594a42bf44e5777fd34736b5825ce87b7625dbc70d1577d95623d8dfddd",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/model-00003-of-00005.safetensors"
+      },
+      {
+        "name": "model-00004-of-00005.safetensors",
+        "bytes": 2243357852,
+        "sha256": "8d18a0b35eaf0d2d4a0cb6d1bc4a5b5642e4659ae7e1e5b275006110d1aa8b4b",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/model-00004-of-00005.safetensors"
+      },
+      {
+        "name": "model-00005-of-00005.safetensors",
+        "bytes": 1730909928,
+        "sha256": "331a47e37b049a1bc10e1c37bcc30ae8558046618ec048a491d5fac7f3fad32b",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/model-00005-of-00005.safetensors"
+      },
+      {
+        "name": "model.safetensors.index.json",
+        "bytes": 269062,
+        "sha256": "a2fa2095e1b2ee844f0f03075c9672191a03893433689fe7b1b77197707e309a",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/model.safetensors.index.json"
+      },
+      {
+        "name": "processor_config.json",
+        "bytes": 1119,
+        "sha256": "784f0c92dc2a04ba1656d5b7f76be180d3d53a28eb20be83d1b11f8bee6849f8",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/processor_config.json"
+      },
+      {
+        "name": "qat_quantization_spec.json",
+        "bytes": 4126,
+        "sha256": "aac15dad631f6ffce224498f9621789baa22209c10be31049cac835bb39d32bf",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/qat_quantization_spec.json"
+      },
+      {
+        "name": "tokenizer.json",
+        "bytes": 28129897,
+        "sha256": "c9dbee66967b58f31a7c27f723c3760da3526ccd0427578e8905b0abb0031c4d",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/tokenizer.json"
+      },
+      {
+        "name": "tokenizer_config.json",
+        "bytes": 79967,
+        "sha256": "69a5398d64dd4b539c8dda2cd66a36397950241d6846acd3e24c75ef3586137f",
+        "url": "https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4/resolve/10be8b0abc62ea899ac715f7d9ad29517b203604/tokenizer_config.json"
       }
     ]
   }

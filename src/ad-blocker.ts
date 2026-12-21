@@ -11,7 +11,7 @@ import {
 import type { BrowserContext, Frame, Route } from "playwright-core";
 import { mkdirPrivate, writePrivateBytes } from "./fs-private.js";
 
-export const AD_BLOCK_CACHE_FILE = "ad-blocker-2.18.2.bin";
+export const AD_BLOCK_CACHE_FILE = "ad-blocker-2.20.3.bin";
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function loadAdBlocker(

@@ -10,44 +10,43 @@ import { GIB, type LocalPlan, localInstallArtifacts, localRoot, readLocalPlan, r
 import type { LocalArtifact } from "./local-ai-catalog.js";
 import { LOCAL_ESCHA_REQUIREMENTS } from "./local-ai-escha-lock.js";
 import { localProcessInstance, localProcessIsGone } from "./local-ai-process.js";
-import { LOCAL_CUDA_LIBRARIES, LOCAL_ESCHA_LIBRARIES, LOCAL_GCC_ARTIFACTS, LOCAL_LINUX_LIBRARIES } from "./local-ai-toolchain-lock.js";
+import { LOCAL_ESCHA_LIBRARIES, LOCAL_GCC_ARTIFACTS, LOCAL_LINUX_LIBRARIES } from "./local-ai-toolchain-lock.js";
 import { LOCAL_VLLM_REQUIREMENTS } from "./local-ai-vllm-lock.js";
 import { isNumber, isString, untrustedField } from "./untrusted-value.js";
 
-export const LLAMA_VERSION = "b10902";
-export const VLLM_VERSION = "0.29.0";
+export const LLAMA_VERSION = "b13583";
+// Upstream temporarily paused Ubuntu ROCm tarballs after b13468 (Dec 18, 2026);
+// b13468 already includes Qwen4-35B-A3B, Mistral 5 Nano (NemoChonk), and Inkling 2 Mini.
+export const LLAMA_ROCM_VERSION = "b13468";
+export function llamaVersionForBackend(backend: string) {
+  return backend === "rocm" ? LLAMA_ROCM_VERSION : LLAMA_VERSION;
+}
+export const VLLM_VERSION = "0.35.0";
 const VLLM_INSTALL_ID = `${VLLM_VERSION}-${createHash("sha256").update(LOCAL_VLLM_REQUIREMENTS).digest("hex").slice(0, 12)}`;
 export const ESCHA_VERSION = "1.2.1-qwen3dense";
 export const ESCHA_LIBRARIES_VERSION = "numa-2.0.18-4";
 const ESCHA_INSTALL_ID = `${ESCHA_VERSION}-${createHash("sha256").update(LOCAL_ESCHA_REQUIREMENTS).digest("hex").slice(0, 12)}`;
-const UV_VERSION = "0.12.13";
+export const UV_VERSION = "0.14.0";
 export const LOCAL_PYTHON_VERSION = "3.12.13";
-function llamaArchive(name: string, bytes: number, sha256: string): LocalArtifact {
-  return { name, bytes, sha256, url: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_VERSION}/${name}` };
+function llamaArchive(name: string, bytes: number, sha256: string, version = LLAMA_VERSION): LocalArtifact {
+  return { name, bytes, sha256, url: `https://github.com/ggml-org/llama.cpp/releases/download/${version}/${name}` };
 }
-// Linux CUDA: /app layers from the official b10902 amd64 image, manifest
-// sha256:7c30fc592e6805509120d03944f729dd11c8f2af7cbe373b685ea879a50c18fe.
 export const LOCAL_RUNTIMES = {
   linuxCuda: [
-  {
-    "name": "llama-b10902-cuda-layer-0.tar.gz",
-    "url": "https://ghcr.io/v2/ggml-org/llama.cpp/blobs/sha256:5b91a136544a7bc33f340d506cd3853c54d1239a165a0c343ab082b78f48f04e",
-    "bytes": 168321277,
-    "sha256": "5b91a136544a7bc33f340d506cd3853c54d1239a165a0c343ab082b78f48f04e"
-  },
-  {
-    "name": "llama-b10902-cuda-layer-1.tar.gz",
-    "url": "https://ghcr.io/v2/ggml-org/llama.cpp/blobs/sha256:9881161edacb96eb2469de404ac9b3b4496ed502449037bc90006e9e492b9e05",
-    "bytes": 25221,
-    "sha256": "9881161edacb96eb2469de404ac9b3b4496ed502449037bc90006e9e492b9e05"
-  }
-],
-  metal: [llamaArchive("llama-b10902-bin-macos-arm64.tar.gz", 11140021, "9d6c0ac65ca25c3d2c5173ded6424b0b73ce147090fe56e78d70ae32bbeddfbe")],
-  linux: [llamaArchive("llama-b10902-bin-ubuntu-vulkan-x64.tar.gz", 30154951, "ca717eeff2f86b6580e3b5f48b455645eff0cd6d3500a3d5c1e52a32a19c639a")],
-  linuxRocm: [llamaArchive("llama-b10902-bin-ubuntu-rocm-10.0-x64.tar.gz", 218367029, "d8d80666a71e6afc14654c2986d3efdcd3983236a84475267a6066d5590c0bad")],
-  windows: [llamaArchive("llama-b10902-bin-win-vulkan-x64.zip", 31666258, "a75b13adaebbac980f24c52a7485b9620e96e21591da24b5a88142749f0d67c2")],
-  cuda: [llamaArchive("llama-b10902-bin-win-cuda-13.3-x64.zip", 149706753, "621a763137e45f71eb3dc546f47150c0279a42b7711c5a230fb84efdb8ac9f0f"),
-    llamaArchive("cudart-llama-bin-win-cuda-13.3-x64.zip", 390970417, "1462a050eb4c684921ba51dcc4cc488a036674c3e73e9945ee705b854808d03e")],
+    llamaArchive("llama-b13583-bin-ubuntu-cuda-12.8-x64.tar.gz", 253991269, "aecd6c56304efdfcb8b51358e3bfad0028be55beb65a72ffa7ac602c9916684a"),
+    llamaArchive("cudart-llama-b13583-bin-ubuntu-cuda-12.8-x64.tar.gz", 594373748, "a12690b9471b53fcfe954f953c153e477440a00a587dfbd6ae0bc7cc812fc6ef"),
+  ],
+  linuxCudaArm64: [
+    llamaArchive("llama-b13583-bin-ubuntu-cuda-13.5-arm64.tar.gz", 233019791, "98555b9aaa82a186f7ad9e6fddae09362ffa8fcbfca5b588f4214ad0b085cca0"),
+    llamaArchive("cudart-llama-b13583-bin-ubuntu-cuda-13.5-arm64.tar.gz", 559873924, "0798dcf315b5fb8f2020ab4e5109468e8bfe0a4b874fa1c0527cff1421258dcc"),
+  ],
+  metal: [llamaArchive("llama-b13583-bin-macos-arm64.tar.gz", 17884890, "53c7825272a4b4ef0b6798d346a8f0112a17866ae5ba1e3eab2dc1d95df36c55")],
+  linux: [llamaArchive("llama-b13583-bin-ubuntu-vulkan-x64.tar.gz", 29472843, "c0e069974ea2a70e844fbc5b51f529819e1994322d5a5c47e08836a059b28ac1")],
+  linuxArm64: [llamaArchive("llama-b13583-bin-ubuntu-vulkan-arm64.tar.gz", 24883976, "cb7b2d0c2960191ee81e2df1951a3cf9102ded9bd9cd57594aa72975f2f68c10")],
+  linuxRocm: [llamaArchive("llama-b13468-bin-ubuntu-rocm-10.0-x64.tar.gz", 135976676, "edc8af6129f54553980025ff7c65c05a00298c6328b9cc5c8d794b13c5f66dda", LLAMA_ROCM_VERSION)],
+  windows: [llamaArchive("llama-b13583-bin-win-vulkan-x64.zip", 31125837, "72b0d51556c6a4f7437563cf8fbe06a0f43a48eb6fabb2a7de790a53ee87c998")],
+  cuda: [llamaArchive("llama-b13583-bin-win-cuda-13.5-x64.zip", 239833751, "545e8d5ae84a14b3c06553aa018d1522b33cc149c64416da1d12ea7d16124790"),
+    llamaArchive("cudart-llama-bin-win-cuda-13.5-x64.zip", 426314199, "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba")],
 };
 export const LOCAL_ROCM_ARCHIVES = {
   gfx942: { name: "therock-dist-linux-gfx94X-dcgpu-10.0.0.tar.gz", bytes: 3259456349, sha256: "a7e105c74c26ef88d12f66712a0af1a107ded0405890a8e2389254ed046e7b06",
@@ -71,9 +70,15 @@ export const LOCAL_ROCM_ARCHIVES = {
     "sha256": "3bf27df141e78dbb14e4e1af3b5f8a4238ff8bf97565ccedd965ae4dddc5e9c8"
   },
 } satisfies Record<string, LocalArtifact>;
-const UV_ARCHIVE: LocalArtifact = { name: "uv-x86_64-unknown-linux-gnu.tar.gz", bytes: 19391575,
-  sha256: "745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd",
-  url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz` };
+export const UV_ARCHIVES = {
+  x64: { name: "uv-x86_64-unknown-linux-gnu.tar.gz", bytes: 17300110,
+    sha256: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
+    url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz` },
+  arm64: { name: "uv-aarch64-unknown-linux-gnu.tar.gz", bytes: 16372297,
+    sha256: "8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef",
+    url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-aarch64-unknown-linux-gnu.tar.gz` },
+} satisfies Record<"x64" | "arm64", LocalArtifact>;
+const UV_ARCHIVE = UV_ARCHIVES.x64;
 export const GCC_VERSION = "14.3.0";
 const MICROMAMBA_ARCHIVE: LocalArtifact = { name: "micromamba-linux-64", bytes: 18292808,
   sha256: "366cd9cd8be14df1ab8ed50352a82111082a36686b2d389fdb79a92c3fafb3e3",
@@ -219,14 +224,20 @@ function findExecutable(directory: string, name: string): string | null {
   }
   return null;
 }
-export function llamaRuntimeKey(platform: string, backend: string): keyof typeof LOCAL_RUNTIMES {
+export function llamaRuntimeKey(platform: string, backend: string, arch: string = process.arch): keyof typeof LOCAL_RUNTIMES {
   if (platform === "darwin") return "metal";
-  if (platform === "linux") return backend === "cuda" ? "linuxCuda" : backend === "rocm" ? "linuxRocm" : "linux";
+  if (platform === "linux") {
+    if (arch === "arm64") {
+      if (backend === "rocm") throw new Error("Linux ARM64 does not publish a managed ROCm runtime; use CUDA or Vulkan.");
+      return backend === "cuda" ? "linuxCudaArm64" : "linuxArm64";
+    }
+    return backend === "cuda" ? "linuxCuda" : backend === "rocm" ? "linuxRocm" : "linux";
+  }
   if (platform === "win32") return backend === "cuda" ? "cuda" : "windows";
   throw new Error("No managed inference runtime is published for this platform.");
 }
 export function runtimeDirectory(plan: LocalPlan, home = defaultHome()) {
-  const id = plan.runtime === "escha" ? `escha-${ESCHA_INSTALL_ID}` : plan.runtime === "vllm" ? `vllm-${VLLM_VERSION}` : `llama-${LLAMA_VERSION}-${llamaRuntimeKey(plan.platform, plan.gpu.backend)}`;
+  const id = plan.runtime === "escha" ? `escha-${ESCHA_INSTALL_ID}` : plan.runtime === "vllm" ? `vllm-${VLLM_VERSION}` : `llama-${llamaVersionForBackend(plan.gpu.backend)}-${llamaRuntimeKey(plan.platform, plan.gpu.backend, plan.arch)}`;
   return path.join(localRoot(home), "runtimes", id);
 }
 export function localRuntimeExecutable(plan: LocalPlan, home = defaultHome()) {
@@ -243,7 +254,7 @@ export function hasReadyLocalInstallation(home = defaultHome()): boolean {
     if (!plan) return false;
     const executable = localRuntimeExecutable(plan, home);
     if (!fs.statSync(executable).isFile() || !fs.statSync(executable).size) return false;
-    const version = plan.runtime === "escha" ? ESCHA_INSTALL_ID : plan.runtime === "vllm" ? VLLM_INSTALL_ID : LLAMA_VERSION;
+    const version = plan.runtime === "escha" ? ESCHA_INSTALL_ID : plan.runtime === "vllm" ? VLLM_INSTALL_ID : llamaVersionForBackend(plan.gpu.backend);
     if (fs.readFileSync(path.join(runtimeDirectory(plan, home), ".ready"), "utf8").trim() !== version) return false;
     if (plan.runtime === "vllm") {
       const env = localRuntimeEnvironment(plan, home);
@@ -264,14 +275,23 @@ export function hasReadyLocalInstallation(home = defaultHome()): boolean {
     });
   } catch { return false; }
 }
-export function llamaRuntimeEnvironment(platform: string, home = defaultHome(), backend = "vulkan", gfx = ""): NodeJS.ProcessEnv {
+function linuxCudartSubdir(version: string, arch: string) {
+  return arch === "arm64"
+    ? `cudart-llama-${version}-bin-ubuntu-cuda-13.5-arm64`
+    : `cudart-llama-${version}-bin-ubuntu-cuda-12.8-x64`;
+}
+export function llamaRuntimeEnvironment(platform: string, home = defaultHome(), backend = "vulkan", gfx = "", arch: string = process.arch): NodeJS.ProcessEnv {
   if (platform !== "linux") return { ...process.env };
   const root = path.join(localRoot(home), "runtimes");
-  const app = path.join(root, `llama-${LLAMA_VERSION}-${llamaRuntimeKey(platform, backend)}`, backend === "cuda" ? "app" : `llama-${LLAMA_VERSION}`);
+  const version = llamaVersionForBackend(backend);
+  const runtimeDir = path.join(root, `llama-${version}-${llamaRuntimeKey(platform, backend, arch)}`);
+  const app = path.join(runtimeDir, `llama-${version}`);
+  const cudart = path.join(runtimeDir, linuxCudartSubdir(version, arch));
   const rocm = LOCAL_ROCM_ARCHIVES[gfx] ? path.join(root, `rocm-10.0.0-${gfx}`) : "";
-  const env: NodeJS.ProcessEnv = { ...process.env, LD_LIBRARY_PATH: [app, path.join(root, "linux-libraries-1", "lib"),
+  const env: NodeJS.ProcessEnv = { ...process.env, LD_LIBRARY_PATH: [app,
+    ...(arch === "x64" ? [path.join(root, "linux-libraries-2", "lib")] : []),
     ...(backend === "rocm" && rocm ? [path.join(rocm, "lib")] : []),
-    ...(backend === "cuda" ? [path.join(root, "cuda-libraries-12.8", "lib"), path.join(root, "cuda-libraries-12.8", "targets", "x86_64-linux", "lib")] : []), process.env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) };
+    ...(backend === "cuda" ? [cudart] : []), process.env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) };
   if (backend === "cuda" || backend === "rocm") env.GGML_BACKEND_PATH = path.join(app, backend === "cuda" ? "libggml-cuda.so" : "libggml-hip.so");
   else delete env.GGML_BACKEND_PATH;
   if (backend === "rocm" && rocm) { env.ROCM_PATH = rocm; env.HIP_PATH = rocm; }
@@ -286,7 +306,7 @@ export function localRuntimeEnvironment(plan: LocalPlan, home = defaultHome()): 
       CC: path.join(compilerBin, "x86_64-conda-linux-gnu-gcc"), CXX: path.join(compilerBin, "x86_64-conda-linux-gnu-g++"),
       LD_LIBRARY_PATH: [path.join(eschaLibrariesDirectory(home), "lib"), path.join(compiler, "lib"), process.env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) };
   }
-  if (plan.runtime !== "vllm") return llamaRuntimeEnvironment(plan.platform, home, plan.gpu.backend, plan.gpu.gfx);
+  if (plan.runtime !== "vllm") return llamaRuntimeEnvironment(plan.platform, home, plan.gpu.backend, plan.gpu.gfx, plan.arch);
   const compiler = path.join(localRoot(home), "runtimes", `gcc-${GCC_VERSION}`);
   const compilerBin = path.join(compiler, "bin");
   const bin = path.join(runtimeDirectory(plan, home), "venv", "bin");
@@ -342,32 +362,15 @@ async function installCondaArchives(directory: string, artifacts: LocalArtifact[
     await runInstall(path.join(managerDirectory, "bin", "micromamba"), ["create", "--no-rc", "--offline", "--yes", "--prefix", directory, "--file", manifest],
       { ...process.env, MAMBA_ROOT_PREFIX: path.join(localRoot(home), "compiler-cache") });
 }
-async function publicLlamaRegistryFetch(): Promise<typeof fetch> {
-  const response = await fetch("https://ghcr.io/token?service=ghcr.io&scope=repository%3Aggml-org%2Fllama.cpp%3Apull", { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error("Cannot access the official public llama.cpp runtime registry.");
-  const token = untrustedField(await response.json(), "token");
-  if (!isString(token)) throw new Error("The public runtime registry returned no pull token.");
-  return (input, init) => {
-    const request = new Request(input, init);
-    if (new URL(request.url).origin === "https://ghcr.io") request.headers.set("authorization", `Bearer ${token}`);
-    return fetch(request);
-  };
-}
-export async function installLlamaRuntime(platform: string, backend: string, home = defaultHome(), log: LocalLog = console.log, gfx = ""): Promise<string> {
-  const env = llamaRuntimeEnvironment(platform, home, backend, gfx);
-  if (platform === "linux") {
-    const libraries = path.join(localRoot(home), "runtimes", "linux-libraries-1");
+export async function installLlamaRuntime(platform: string, backend: string, home = defaultHome(), log: LocalLog = console.log, gfx = "", arch: string = process.arch): Promise<string> {
+  const version = llamaVersionForBackend(backend);
+  const env = llamaRuntimeEnvironment(platform, home, backend, gfx, arch);
+  if (platform === "linux" && arch === "x64") {
+    const libraries = path.join(localRoot(home), "runtimes", "linux-libraries-2");
     const ready = path.join(libraries, ".ready");
-    if (!fs.existsSync(ready) || !["libgomp.so.1", "libstdc++.so.6", "libvulkan.so.1"].every(file => fs.existsSync(path.join(libraries, "lib", file)))) {
+    if (!fs.existsSync(ready) || !["libgomp.so.1", "libstdc++.so.6", "libvulkan.so.1", "libzstd.so.1"].every(file => fs.existsSync(path.join(libraries, "lib", file)))) {
       await installCondaArchives(libraries, LOCAL_LINUX_LIBRARIES, home, log);
-      fs.writeFileSync(ready, "1", { mode: 0o600 });
-    }
-  }
-  if (platform === "linux" && backend === "cuda") {
-    const libraries = path.join(localRoot(home), "runtimes", "cuda-libraries-12.8");
-    if (!fs.existsSync(path.join(libraries, ".ready")) || !["libnccl.so.2", "libcublas.so.12", "libcudart.so.12"].every(file => ["lib", "targets/x86_64-linux/lib"].some(dir => fs.existsSync(path.join(libraries, dir, file))))) {
-      await installCondaArchives(libraries, LOCAL_CUDA_LIBRARIES, home, log);
-      fs.writeFileSync(path.join(libraries, ".ready"), "12.8", { mode: 0o600 });
+      fs.writeFileSync(ready, "2", { mode: 0o600 });
     }
   }
   if (platform === "linux" && backend === "rocm") {
@@ -387,31 +390,31 @@ export async function installLlamaRuntime(platform: string, backend: string, hom
       });
     }
   }
-  const key = llamaRuntimeKey(platform, backend);
-  const directory = path.join(localRoot(home), "runtimes", `llama-${LLAMA_VERSION}-${key}`);
+  const key = llamaRuntimeKey(platform, backend, arch);
+  const directory = path.join(localRoot(home), "runtimes", `llama-${version}-${key}`);
   const ready = path.join(directory, ".ready");
   const name = platform === "win32" ? "llama-server.exe" : "llama-server";
   const cached = fs.existsSync(directory) ? findExecutable(directory, name) : null;
-  if (!await localRuntimeReady(directory, LLAMA_VERSION, cached, ["--version"], env)) {
+  if (!await localRuntimeReady(directory, version, cached, ["--version"], env)) {
     await stageLocalRuntime(directory, async staging => {
-      const fetchImpl = key === "linuxCuda" ? await publicLlamaRegistryFetch() : fetch;
       for (const artifact of LOCAL_RUNTIMES[key]) {
-        const archive = await downloadLocalArtifact(artifact, path.join(localRoot(home), "downloads"), { log, fetchImpl });
+        const archive = await downloadLocalArtifact(artifact, path.join(localRoot(home), "downloads"), { log });
         await extractRuntime(archive, staging);
       }
       const executable = findExecutable(staging, platform === "win32" ? "llama-server.exe" : "llama-server");
       if (!executable) throw new Error("The inference runtime archive contains no llama-server.");
       if (platform !== "win32") fs.chmodSync(executable, 0o755);
-      const probeEnv = platform === "linux" ? { ...env, GGML_BACKEND_PATH: backend === "cuda" || backend === "rocm" ? path.join(path.dirname(executable), backend === "cuda" ? "libggml-cuda.so" : "libggml-hip.so") : undefined, LD_LIBRARY_PATH: [path.dirname(executable), env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) } : env;
+      const cudart = path.join(staging, linuxCudartSubdir(version, arch));
+      const probeEnv = platform === "linux" ? { ...env, GGML_BACKEND_PATH: backend === "cuda" || backend === "rocm" ? path.join(path.dirname(executable), backend === "cuda" ? "libggml-cuda.so" : "libggml-hip.so") : undefined, LD_LIBRARY_PATH: [path.dirname(executable), ...(backend === "cuda" ? [cudart] : []), env.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) } : env;
       await runLocalProbe(executable, ["--version"], probeEnv);
-      fs.writeFileSync(path.join(staging, ".ready"), LLAMA_VERSION, { mode: 0o600 });
+      fs.writeFileSync(path.join(staging, ".ready"), version, { mode: 0o600 });
     });
   }
   const executable = findExecutable(directory, platform === "win32" ? "llama-server.exe" : "llama-server");
   if (!executable) throw new Error("The inference runtime archive contains no llama-server.");
   if (platform !== "win32") fs.chmodSync(executable, 0o755);
   await runLocalProbe(executable, ["--version"], env);
-  fs.writeFileSync(ready, LLAMA_VERSION, { mode: 0o600 });
+  fs.writeFileSync(ready, version, { mode: 0o600 });
   return executable;
 }
 function runInstall(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
@@ -497,7 +500,7 @@ async function installEschaRuntime(plan: LocalPlan, home: string, log: LocalLog)
 
 export async function installLocalRuntime(plan: LocalPlan, home = defaultHome(), log: LocalLog = console.log) {
   if (plan.runtime === "escha") return installEschaRuntime(plan, home, log);
-  if (plan.runtime !== "vllm") return installLlamaRuntime(plan.platform, plan.gpu.backend, home, log, plan.gpu.gfx);
+  if (plan.runtime !== "vllm") return installLlamaRuntime(plan.platform, plan.gpu.backend, home, log, plan.gpu.gfx, plan.arch);
   if (process.platform !== "linux" || process.arch !== "x64") throw new Error("The managed vLLM runtime requires Linux x64.");
   const libc = await runLocalProbe("getconf", ["GNU_LIBC_VERSION"]).catch(() => "");
   const version = libc.match(/glibc\s+(\d+)\.(\d+)/);
@@ -584,7 +587,7 @@ export async function checkLocalDisk(plan: LocalPlan, home = defaultHome()) {
   }
   let installed = false;
   try {
-    installed = await localRuntimeReady(runtimeDirectory(plan, home), plan.runtime === "escha" ? ESCHA_INSTALL_ID : plan.runtime === "vllm" ? VLLM_INSTALL_ID : LLAMA_VERSION, localRuntimeExecutable(plan, home), ["--version"], localRuntimeEnvironment(plan, home));
+    installed = await localRuntimeReady(runtimeDirectory(plan, home), plan.runtime === "escha" ? ESCHA_INSTALL_ID : plan.runtime === "vllm" ? VLLM_INSTALL_ID : llamaVersionForBackend(plan.gpu.backend), localRuntimeExecutable(plan, home), ["--version"], localRuntimeEnvironment(plan, home));
     if (installed && plan.runtime === "vllm") {
       const env = localRuntimeEnvironment(plan, home);
       installed = Boolean(env.CC && env.CXX && env.CUDA_HOME && [env.CC, env.CXX, path.join(env.CUDA_HOME, "bin", "nvcc"), path.join(env.CUDA_HOME, "lib64", "libcudart.so.13"), path.join(env.CUDA_HOME, "include", "cuda_runtime.h")].every(file => fs.existsSync(file)));

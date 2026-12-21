@@ -31,7 +31,7 @@ export const COMMAND_SUMMARIES = [
   ["auth", "sign in to a model backend (codex | grok)"],
   ["skill", "print or install the agent instructions"],
   ["skills", "read the on-demand site knowledge packs"],
-  ["mcp", "serve the MCP stdio server"],
+  ["mcp", "serve the MCP server (stdio or Streamable HTTP)"],
 ];
 
 export const MAIN_USAGE = `betterwright — a persistent, policy-guarded browser for AI agents
@@ -56,6 +56,9 @@ export const COMMAND_HELP = {
   local: `Usage: betterwright --local [options]
        betterwright local setup [options]
        betterwright local plan [options] [--json]
+       betterwright local models [--json]
+       betterwright local use <model> [options] [--json]
+       betterwright local rm (<model> | --unused | --all) [--json]
        betterwright local status [--json]
        betterwright local start
        betterwright local stop
@@ -66,19 +69,29 @@ model/quant, checks image input and tool calls, and saves the harness default.
 Does not configure external agents, skills, MCP hosts, or their models.
 
 Options:
-  --preference <mode>  balanced (default) | speed | quality
-  --acceleration <mode>  auto (default) | dflash2 | mtp | none
-  --model <id>         nex-mini | ornith-35b | ornith-9b | qwen-27b | qwen-27b-gsq | qwen-27b-escha
-  --quant <quant>      override within the reviewed, memory-safe catalog
+  --preference <mode>    balanced (default) | speed | quality
+  --acceleration <mode>  auto (default) | dflash2 | dspark | mtp | none
+  --context <tokens>     32768 | 65536 | 131072 (up to the model's cap)
+  --moe-offload          cache routed MoE experts in host RAM (requires 24 GB+ GPU & 64 GB+ RAM)
+  --model <id>           mistral-5-nano | muse-glimmer-1.5 | muse-glimmer-1.5-nvfp4 |
+                         qwen4-35b | inkling-2-mini | ornith-9b | ornith-35b |
+                         nex-mini | qwen-27b | qwen-27b-gsq | qwen-27b-escha
+  --quant <quant>        override within the reviewed, memory-safe catalog
+  --unused               (with local rm) delete cached models except the active selection
+  --all                  (with local rm) delete all cached local models and drafts
 
-Apple Silicon uses Metal. Compatible AMD/Intel/NVIDIA GPUs use Vulkan;
-supported NVIDIA systems can use CUDA or vLLM. No automatic recommendation
+Apple Silicon uses Metal. Compatible AMD/Intel/NVIDIA GPUs on Linux x64/ARM64
+and Windows x64 use CUDA, ROCm, or Vulkan via llama.cpp (b13583; b13468 on
+Linux ROCm); vLLM 0.35.0 (Muse Glimmer 1.5 NVFP4 & Qwen 27B) and Escha remain
+available on Linux x64 NVIDIA GPUs via --model. No automatic recommendation
 for 8 GB or less of system/accelerator memory. Escha W2 is the sole reviewed
 mixed 2/3-bit exception; other models retain the 3-bit floor.
-Plan is read-only; setup verifies the actual accelerator before model downloads.
-After setup, betterwright and betterwright exec use it unless a model was
-explicitly selected. --model local selects it again. Stop releases GPU memory;
-the harness starts it again when needed. The server is private to this machine.
+Plan and models are read-only; setup verifies the actual accelerator before
+downloading weights. \`local use\` switches between already-downloaded verified
+models offline; \`local rm\` reclaims disk space. After setup, betterwright and
+betterwright exec use it unless a model was explicitly selected. --model local
+selects it again. Stop releases GPU memory; the harness starts it again when
+needed. The server is private to this machine.
 Details: docs/local-ai.md`,
   record: `Usage: betterwright record start [name.mp4] [options]
        betterwright record restart [name.mp4] [options]
@@ -337,9 +350,10 @@ Options:
   models: `Usage: betterwright models [source] [options]
 
 List the models reachable right now. With no source, probes the native backends
-plus any local Ollama or vLLM server, and OpenRouter/Cerebras when keyed.
+(Claude, Codex, Grok, Gemini) plus any local Ollama, vLLM, or MLX server, and
+OpenRouter/Cerebras when keyed.
 
-Sources: openrouter | cerebras | ollama | vllm | local
+Sources: openrouter | cerebras | ollama | vllm | mlx | local
 
 Options:
   --base-url <url>       an OpenAI-compatible endpoint to query
@@ -399,17 +413,22 @@ Codex reads an instructions file instead (browser skill only):
 Site and password-manager knowledge packs the agent reads on demand. Run
 results hint at packs matching the open page; this is how you read one yourself.`,
 
-  mcp: `Usage: betterwright mcp [--check] [--ad-block | --no-ad-block]
+  mcp: `Usage: betterwright mcp [--check] [--http [port]] [--host <addr>] [--allow-remote] [--ad-block | --no-ad-block]
 
-Serve BetterWright over the Model Context Protocol on stdio. Exposes browser,
-browser_batch, browser_download, browser_record, browser_handoff, and
-browser_doctor, plus browser_login when the credential vault is enabled.
+Serve BetterWright over the Model Context Protocol on stdio (default) or
+Streamable HTTP (\`--http\`). Exposes browser, browser_batch, browser_download,
+browser_record, browser_handoff, and browser_doctor, plus
+browser_login when the credential vault is enabled.
 
 browser_batch runs guarded UI batches (docs/browser-api.md).
 browser_record controls local video recording (docs/recording.md).
 
-  --check   verify the server can start, then exit — use this to debug a
-            client that shows no BetterWright tools
+  --check           verify the server can start, then exit — use this to debug a
+                    client that shows no BetterWright tools
+  --http [port]     serve MCP over Streamable HTTP at /mcp (default port 3333;
+                    binds 127.0.0.1 by default)
+  --host <addr>     bind address for --http (default 127.0.0.1)
+  --allow-remote    explicitly permit binding --http to a non-loopback address
 
 Register it with a client, for example:
   ${MCP_REGISTER_COMMAND}

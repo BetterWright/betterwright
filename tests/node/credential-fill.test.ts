@@ -1693,9 +1693,9 @@ test("semantic credential detection and pending credential plumbing", opts, asyn
       const snapshot = await bw.run("return snapshot({interactive:true});");
       assert.equal(snapshot.ok, true, snapshot.error);
       const passwordRef = snapshot.result.match(
-        /textbox "Password" \[ref=(e\d+)\]/,
+        /textbox "Password" \[ref=((?:f\d+)*e\d+)\]/,
       )?.[1];
-      const submitRef = snapshot.result.match(/button "Go" \[ref=(e\d+)\]/)?.[1];
+      const submitRef = snapshot.result.match(/button "Go" \[ref=((?:f\d+)*e\d+)\]/)?.[1];
       assert.ok(passwordRef && submitRef, snapshot.result);
       const byRef = await bw.fillCredential({
         usernameSelector: "#explicit-user",

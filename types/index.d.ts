@@ -7,6 +7,7 @@ export {
   claudeModel,
   codexModel,
   endpointModel,
+  geminiModel,
   grokModel,
   listEndpointModels,
   modelSelectionChoices,

@@ -2,6 +2,7 @@ export {
   claudeModel,
   codexModel,
   endpointModel,
+  geminiModel,
   grokModel,
   listEndpointModels,
   MODEL_ENDPOINT_PRESETS,

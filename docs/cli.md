@@ -264,13 +264,14 @@ need no sign-in. See [agent.md](agent.md#signing-in-betterwright-auth).
 
 ### `betterwright models [source]`
 
-Lists the models reachable right now: native backends plus local Ollama/vLLM
-servers, OpenRouter when `OPENROUTER_API_KEY` is set, and Cerebras when
-`CEREBRAS_API_KEY` is set. `source` limits the list to `openrouter`, `cerebras`,
-`ollama`, or `vllm`. `betterwright models cerebras` can query the public catalog
-without a key. `--base-url <url>` queries a custom
-endpoint, `--api-key-env <name>` supplies its key, `--json` prints the
-machine-readable catalog. See [agent.md](agent.md#how-selection-works).
+Lists the models reachable right now: native backends (Claude, Codex, Grok,
+Gemini) plus local Ollama/vLLM/MLX servers, OpenRouter when `OPENROUTER_API_KEY`
+is set, and Cerebras when `CEREBRAS_API_KEY` is set. `source` limits the list
+to `openrouter`, `cerebras`, `ollama`, `vllm`, `mlx`, or `local`.
+`betterwright models cerebras` can query the public catalog without a key.
+`--base-url <url>` queries a custom endpoint, `--api-key-env <name>` supplies
+its key, `--json` prints the machine-readable catalog. See
+[agent.md](agent.md#how-selection-works).
 
 ### `betterwright skill`
 
@@ -288,7 +289,9 @@ per pack; `show <name>` prints a pack's body. See [skills.md](skills.md).
 
 ### `betterwright mcp`
 
-Serves the MCP stdio server: `browser`, `browser_batch`, `browser_download`,
+Serves the MCP server over stdio (default) or Streamable HTTP (`--http [port]`,
+default port `3333` at `/mcp`, bound to `127.0.0.1` unless `--host` and
+`--allow-remote` are set): `browser`, `browser_batch`, `browser_download`,
 `browser_record`, `browser_handoff`, `browser_doctor`, plus `browser_login`
 when the vault is enabled. `--check` verifies the server can start, which is
 the way to debug a client that shows no tools. `--ad-block`/`--no-ad-block`
@@ -296,14 +299,18 @@ override `BETTERWRIGHT_AD_BLOCK`. Policy comes from the environment; the full
 variable list is in [environment.md](environment.md). Registration and client
 notes are in [SETUP.md](../SETUP.md#3--mcp-client).
 
-### `betterwright local [setup|plan|status|start|stop]`
+### `betterwright local [setup|plan|models|use|rm|status|start|stop]`
 
 `betterwright --local` aliases `betterwright local setup`. Installs and verifies
 a hardware-matched model and accelerated runtime for the built-in harness.
 Options: `--preference balanced|speed|quality`, `--model
-nex-mini|ornith-35b|ornith-9b|qwen-27b|qwen-27b-gsq|qwen-27b-escha`, a compatible reviewed `--quant`, and
-`--acceleration auto|none|mtp|dflash2` (default: auto).
-`local plan` and `local status` accept `--json`; plan is read-only and setup
-verifies the actual accelerator. Stop releases GPU memory; the next harness
-task starts it again. See [local AI setup](local-ai.md) for hardware support
-and download details. Skills, MCP, and browser-only commands are unaffected.
+mistral-5-nano|muse-glimmer-1.5|muse-glimmer-1.5-nvfp4|qwen4-35b|inkling-2-mini|ornith-9b|ornith-35b|nex-mini|qwen-27b|qwen-27b-gsq|qwen-27b-escha`,
+a compatible reviewed `--quant`, `--context 32768|65536|131072`,
+`--moe-offload`, and `--acceleration auto|none|mtp|dflash2|dspark` (default:
+auto). `local use <model>` switches offline between already-downloaded verified
+models; `local rm <model>|--unused|--all` reclaims disk space. `local plan`,
+`local models`, `local use`, `local rm`, and `local status` accept `--json`;
+plan and models are read-only and setup verifies the actual accelerator. Stop
+releases GPU memory; the next harness task starts it again. See
+[local AI setup](local-ai.md) for hardware support and download details. Skills,
+MCP, and browser-only commands are unaffected.

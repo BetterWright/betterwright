@@ -37,6 +37,8 @@ export interface AgentTool {
 export interface AgentModel {
   name?: string;
   modelId?: string;
+  /** Optional context window in tokens (used to bound transcript compaction on local models). */
+  contextWindow?: number;
   complete(request: {
     system: string;
     messages: AgentMessage[];
@@ -247,6 +249,7 @@ export interface OpenAIModelOptions {
   maxTokensField?: "max_tokens" | "max_completion_tokens";
   parallelToolCalls?: boolean | null;
   bodyExtra?: Record<string, UntrustedValue>;
+  contextWindow?: number;
   effort?: string;
   name?: string;
   getAuth?: () => ResolvedAuth | Promise<ResolvedAuth>;
@@ -259,6 +262,7 @@ export type ModelEndpointSource =
   | "cerebras"
   | "ollama"
   | "vllm"
+  | "mlx"
   | "custom";
 
 export interface ModelEndpointPreset {
@@ -299,6 +303,7 @@ export interface EndpointModelOptions {
   protocol?: "chat" | "responses";
   headers?: Record<string, string>;
   maxTokens?: number;
+  contextWindow?: number;
   effort?: string;
   bodyExtra?: Record<string, UntrustedValue>;
   fetchImpl?: typeof fetch;
@@ -348,8 +353,20 @@ export interface OAuthModelOptions {
   headers?: Record<string, string>;
   name?: string;
   maxTokens?: number;
+  contextWindow?: number;
   effort?: string;
   fetchImpl?: typeof fetch;
 }
 export function codexModel(options?: OAuthModelOptions): AgentModel;
 export function grokModel(options?: OAuthModelOptions): AgentModel;
+
+export interface GeminiModelOptions {
+  baseURL?: string;
+  model?: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  maxTokens?: number;
+  effort?: string;
+  fetchImpl?: typeof fetch;
+}
+export function geminiModel(options?: GeminiModelOptions): AgentModel;

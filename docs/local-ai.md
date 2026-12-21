@@ -20,259 +20,215 @@ precedence. Use `--model local` to return to the managed model.
 ## Hardware and recommendations
 
 Setup uses a single accelerator with enough memory; it does not add together
-small GPUs or silently offload layers to the CPU. Both system memory and usable
-accelerator memory must exceed 8 GiB. Existing GPU drivers are required. Setup
-checks that the selected runtime can use the accelerator before downloading
-model weights, and reports a repairable error when a driver is missing.
+small GPUs or silently offload main transformer layers to the CPU. Both system
+memory and usable accelerator memory must exceed 8 GiB. Existing GPU drivers are
+required. Setup checks that the selected runtime can use the accelerator before
+downloading model weights, and reports a repairable error when a driver is
+missing.
 
-| Hardware | Default model | Runtime |
+| Hardware | Default (`balanced` / `quality`) | Speed (`--preference speed`) | Runtime & context |
+| --- | --- | --- | --- |
+| 64+ GiB discrete GPUs (H100/A100 80 GB, RTX PRO 6000 96 GB, H200, MI300X) | Mistral 5 Nano Preview (`UD-Q8_K_XL` at 90+ GiB / `quality`, `UD-Q4_K_XL` at 64–89 GiB) with MTP sidecar | Qwen4-35B-A3B (`UD-Q4_K_XL`, 3B active) with DFlash2 | llama.cpp (CUDA / ROCm / Vulkan), 128K |
+| Apple Silicon with 96–128+ GiB unified memory | Mistral 5 Nano Preview (`UD-Q4_K_XL` / `UD-Q8_K_XL`) with MTP sidecar | Qwen4-35B-A3B (`UD-Q4_K_XL`) with DFlash2 | llama.cpp (Metal), 128K |
+| 48 GiB discrete GPUs (RTX 6000 Ada, L40S) & 64 GiB Apple Silicon | Muse Glimmer 1.5 30B (`UD-Q6_K_XL` / `Q8_0`) with DFlash2 | Qwen4-35B-A3B (`UD-Q4_K_XL`) with DFlash2 | llama.cpp (CUDA / Metal / Vulkan), 128K |
+| 32 GiB discrete GPUs (RTX 5090 Linux/Windows, AMD 32 GB) & 48 GiB Apple Silicon | Muse Glimmer 1.5 30B (`UD-Q5_K_XL`) with DFlash2 | Qwen4-35B-A3B (`UD-Q4_K_XL`) with DFlash2 | llama.cpp (CUDA / Metal / Vulkan), 64K |
+| 24 GiB discrete GPUs (RTX 4090, RTX 3090, A10G, Radeon 7900 XTX) & 32–36 GiB Apple Silicon | Muse Glimmer 1.5 30B (`UD-Q4_K_XL`, near-lossless QAT INT4) with DFlash2 | Qwen4-35B-A3B (`UD-Q3_K_XL` / `UD-IQ3_S`) with DFlash2 | llama.cpp (CUDA / Metal / Vulkan), 64K |
+| Linux x64, AMD Instinct (24–63 GiB ROCm) | Qwen4-35B-A3B (`UD-IQ3_S`–`Q8_0`) with DFlash2 | Qwen4-35B-A3B with DFlash2 | llama.cpp `b13468` (ROCm 10.0), 64K–128K |
+| 16 GiB discrete GPUs (RTX 4080, AMD 16 GB, Intel Arc 16 GB) & 24 GiB Apple Silicon | Inkling 2 Mini (`IQ3_S` GSQ-RCO) with DSpark | Inkling 2 Mini (`IQ3_S`) with DSpark | llama.cpp (CUDA / Metal / Vulkan), 64K (32K on 24 GiB Mac) |
+| 12 GiB discrete GPUs & 16 GiB Apple Silicon | Ornith-1.5-9B (`Q6_K` / `Q4_K_M`) with built-in MTP | Ornith-1.5-9B (`Q4_K_M`) with MTP | llama.cpp (CUDA / Metal / Vulkan), 32K |
+| 8 GiB or less system or accelerator memory; CPU-only | No recommendation | No recommendation | No model installed |
+
+All four new models (`mistral-5-nano`, `muse-glimmer-1.5`, `qwen4-35b`, and
+`inkling-2-mini`) are natively multimodal (text + vision), support 1M-token
+native context windows with hybrid/sliding-window attention, and run across
+CUDA, Metal, Vulkan, and (except `muse-glimmer-1.5` vision) ROCm using the
+managed `llama.cpp` runtime — with no 30 GiB Python/vLLM environment required
+for the defaults.
+
+Linux x64/ARM64 and Windows x64 try CUDA for NVIDIA and fall back to Vulkan
+when CUDA is unavailable. Linux x64 CUDA downloads official pinned `llama.cpp`
+`b13583` Ubuntu CUDA 12.8 binaries and matching `cudart` libraries plus private
+GNU/Vulkan/zstd libraries (`linux-libraries-2`); Linux ARM64 (DGX Spark / GB10
+/ Grace-Blackwell) uses official `llama.cpp` `b13583` Ubuntu CUDA 13.5 ARM64
+(and Vulkan ARM64 fallback) tarballs. Neither needs Docker or a system CUDA
+toolkit. Windows CUDA uses `llama.cpp` `b13583` CUDA 13.5 binaries. macOS Apple
+Silicon uses `b13583` Metal. AMD Radeon and compatible Intel GPUs use `b13583`
+Vulkan. Supported AMD Instinct families (MI100/MI200/MI300/MI350) use
+`llama.cpp` `b13468` (the latest release shipping official Ubuntu ROCm 10.0
+tarballs, which supports `mistral-5-nano`, `qwen4-35b`, `inkling-2-mini`, and
+legacy GGUF models) with a private, checksummed AMD ROCm 10.0 SDK selected
+from kernel-reported GPU architecture and VRAM.
+
+On Linux x64 Blackwell GPUs (24+ GiB VRAM), `--model muse-glimmer-1.5-nvfp4`
+runs Meta's official NVFP4 checkpoint plus its NVFP4 DFlash-2 assistant on
+managed `vLLM 0.35.0` (with `--reasoning-parser muse_glimmer` and
+`--tool-call-parser muse_glimmer`). Legacy profiles (`qwen-27b` vLLM
+NVFP4/FP8, `qwen-27b-gsq`, `qwen-27b-escha`, `nex-mini`, `ornith-35b`, and
+`ornith-9b`) also remain in the reviewed catalog for explicit `--model`
+overrides and compatibility with existing saved selections.
+
+On `llama.cpp` models, BetterWright enables KV prefix caching (`cache_prompt:
+true`, `id_slot: 0`) so repeated browser-turn system prompts and history reuse
+computed KV state across turns. On discrete 24–48 GiB GPUs with 64+ GiB host
+RAM, passing `--moe-offload` enables `--moe-cache-fit` to run `mistral-5-nano`
+with routed MoE experts cached in host RAM (automatic defaults always remain
+fully VRAM-resident).
+
+### Preferences, quantization floor, and lazy n-gram mapping
+
+- `--preference balanced` (default) picks the highest fitting quant up to 6-bit
+  (or 8-bit on 90+ GiB hardware).
+- `--preference quality` allows up to 8-bit (`UD-Q8_K_XL` / `Q8_0`) wherever it
+  fits with context headroom.
+- `--preference speed` prefers `qwen4-35b` (3B active MoE) on 24+ GiB hardware
+  with at least 16 GiB system RAM, and caps GGUF quants at 4-bit.
+- Every catalog model keeps a 3-bit floor except the explicitly reviewed
+  `qwen-27b-escha` W2 exception. Insufficient memory is an error, never a
+  silent drop to a lower-quality quant.
+- **`qwen4-35b` per-layer n-gram table (engram):** Qwen4-35B-A3B stores its
+  20.5B per-layer n-gram lookup table in shard 2 (`-00002-of-00002.gguf`,
+  10.7–20.3 GiB). BetterWright launches `llama-server` with
+  `--load-mode mmap --lazy-mode on --override-tensor per_layer_token_embd=CPU`
+  so the table is lazy-mapped from disk/RAM instead of consuming GPU VRAM.
+  Free-VRAM checks budget only GPU-resident weights, vision projector, draft
+  head, and KV/compute headroom, while disk checks budget the full download.
+
+### Speculative decoding
+
+Setup selects compatible speculative decoding automatically across all
+`llama.cpp` platforms (CUDA, Metal, Vulkan, ROCm):
+
+| Model / runtime | Automatic acceleration | Draft mechanism |
 | --- | --- | --- |
-| Linux x64, RTX 5090 / RTX Pro 6000 Blackwell with 32+ GiB | Qwen3.8-27B NVFP4 | vLLM with CUDA |
-| Linux x64, pre-Blackwell NVIDIA with 48+ GiB and FP8 support, such as RTX 6000 Ada | Qwen3.8-27B FP8 | vLLM with CUDA |
-| Nominal 24 GB GPUs, including RTX 4090 / RTX 3090 / A10G / Radeon 7900 XTX | Qwen3.8-27B GSQ-RCO IQ3_S with vision and MTP, 64K context | llama.cpp with CUDA, ROCm, or Vulkan |
-| Linux x64, NVIDIA Ampere+ with 23.75+ GiB reported VRAM, `--preference speed` | Qwen3.8-27B Escha W2 with restored vision and MTP, 64K context | Escha SGLang with CUDA |
-| Ampere with 32+ GiB, such as A100 | Nex GGUF | llama.cpp with CUDA |
-| Apple Silicon with 64+ GiB unified memory | Nex-N2.5-mini GGUF | llama.cpp with Metal |
-| Linux x64, AMD Instinct MI100/MI200/MI300/MI350 families | Nex-N2.5-mini GGUF | llama.cpp with private ROCm 10.0 |
-| Other supported GPUs with 32+ GiB, including Windows NVIDIA and AMD Radeon | Nex-N2.5-mini GGUF | llama.cpp with CUDA or Vulkan |
-| 16 GB GPUs and smaller supported GPUs / Apple Silicon with enough headroom | Ornith-1.5-9B GGUF | llama.cpp with Metal, Vulkan, or CUDA |
-| 8 GiB or less system or accelerator memory; CPU-only | No recommendation | No model installed |
-
-Hopper (H100/H200) and Ada use native FP8 when Qwen fits. Ampere has no
-native FP8/NVFP4 weight acceleration and uses reviewed GGUF quants by default. The optional Escha kernels support Ampere without requiring native FP8 matrix multiplication.
-
-Linux and Windows x64 try CUDA for NVIDIA and fall back to Vulkan when CUDA
-is unavailable. If an automatically selected Python runtime installation or preflight
-fails, setup checks llama.cpp and chooses a compatible reviewed GGUF model
-before downloading weights. Explicit model, quant, or speculative-draft choices
-remain strict and report the failure. AMD Radeon and compatible Intel GPUs use Vulkan. Supported Instinct families use
-a private, checksummed AMD ROCm 10.0 SDK, selected from kernel-reported GPU
-architecture and VRAM. It does not install or change kernel drivers. The ROCm
-SDK download is about 2–3 GiB; MI300X expands to about 11 GiB; setup
-checks disk headroom before downloading it. Linux CUDA uses only
-the application layers from the official, pinned llama.cpp CUDA 12.8 image, plus
-verified NVIDIA runtime libraries; it needs neither Docker nor a system CUDA
-toolkit. Setup installs a private Vulkan loader and required GNU/X11 libraries. A working
-GPU driver is required; Linux binary compatibility is checked before
-weights are downloaded. Windows includes `tar.exe` on supported modern systems.
-Intel Macs, Linux/Windows ARM, and GPUs without a supported accelerated runtime
-are outside this installer. Windows users wanting Qwen's managed vLLM path can
-run BetterWright inside GPU-enabled WSL2. The pinned vLLM wheels need glibc
-2.35+ (such as Ubuntu 22.04 or newer), which is checked before installation.
-
-`--preference speed` selects Escha W2 on eligible 24 GB Linux NVIDIA GPUs, Nex on larger GPUs, and Q4_K_M for other GGUF models. On other 24 GB platforms, GSQ IQ3_S remains the portable choice.
-The default `balanced` preference chooses the highest fitting GGUF quant up to
-Q6_K; `quality` and machines with at least 90 GiB allow Q8_0. These preferences
-trade weight bandwidth and memory against quantization quality; they are not
-speed benchmark guarantees. Unsloth NVFP4 is preferred on Blackwell for native 4-bit acceleration, even
-when FP8 also fits. Compatible older NVIDIA GPUs use FP8. An explicit
-`--quant FP8` remains available on sufficiently large NVIDIA GPUs. GSQ IQ3_S is a reviewed mixed-precision build averaging about 3.5 bits per weight. Escha W2 is an explicit exception to the usual 3-bit floor: its original projections mix 2/3-bit storage, while its embedding and output head remain INT8. Arbitrary lower-bit quants are still rejected. Insufficient memory is an error, not a lower-quality automatic fallback.
-
-Memory budgeting includes the vision projector and reserves space for the
-context cache and compute workspace. Apple Silicon also reserves macOS and
-browser memory, using the runtime's Metal working-set limit. Context is 32K on smaller accelerators and 64K for both new 27B profiles and at 48+ GiB. Ornith 1.5 9B remains the 16 GB default so model weights leave room for agent history. Both new 27B profiles require nominal 24 GB discrete GPUs; Escha additionally requires at least 23.75 GiB reported and free VRAM, including over 1.2 GiB above its measured MTP peak. Nominal 24 GB cards reporting less (such as some A10G/L4 configurations) select GSQ even for speed. Explicit GSQ selection also supports Apple Silicon with at least 32 GB unified memory and enough reported Metal memory. Other running GPU applications can still
-prevent loading; close them and retry if the free-memory check fails.
-
-Setup also selects compatible speculative decoding automatically. This uses a
-draft head to propose several tokens for the target model to verify:
-
-| Model/runtime | Automatic acceleration |
-| --- | --- |
-| Qwen 27B with vLLM on larger GPUs with sufficient headroom | DFlash2, using the original BF16 drafter from Inco AI |
-| Qwen 27B with vLLM on 32 GiB Blackwell | Built-in MTP, three draft tokens; eager execution avoids CUDA graph memory overhead |
-| Ornith 9B / 35B GGUF | Bundled MTP heads, three draft tokens on the selected accelerator |
-| Qwen 27B GSQ IQ3_S / Escha W2 Vision | Bundled native MTP; compared with ordinary decoding during automatic setup |
-| Nex-N2.5-mini GGUF | No speculative draft: the published weights omit MTP tensors |
+| Mistral 5 Nano Preview (`mistral-5-nano`) | `mtp` (when sidecar fits headroom) | Pinned 3.29 GiB Q8_0 MTP sidecar (`--spec-type draft-mtp --spec-draft-model ... --spec-draft-n-max 3`) |
+| Muse Glimmer 1.5 30B (`muse-glimmer-1.5`) | `dflash2` | Pinned Q4_K_M (1.75 GiB) or Q8_0 (2.76 GiB) DFlash2 block-diffusion drafter (`--spec-type draft-dflash2 --spec-draft-n-max 15`) |
+| Qwen4-35B-A3B (`qwen4-35b`) | `dflash2` (also supports `--acceleration mtp`) | Pinned 0.40 GiB Q8_0 DFlash2 drafter (`--spec-type draft-dflash2 --spec-draft-n-max 7`), or built-in Dec 7 MTP (`--spec-type draft-mtp --spec-draft-n-max 3`) |
+| Inkling 2 Mini (`inkling-2-mini`) | `dspark` | Pinned 0.38–0.47 GiB Q8_0 DSpark Markov drafter (`--spec-type draft-dspark --spec-draft-n-max 3`) |
+| Ornith 9B / 35B, Qwen 27B GSQ / Escha | `mtp` | Bundled native MTP heads |
+| Qwen 27B vLLM (`--model qwen-27b`) | `dflash2` (48+ GiB) / `mtp` (32 GiB) | Inco AI BF16 DFlash2 drafter or built-in MTP |
+| Nex-N2.5-mini (`--model nex-mini`) | `none` | Published weights omit MTP tensors |
 
 For a first installation using `auto`, setup compares the candidate with ordinary
 decoding on three short synthetic JSON, code, and browser-workflow prompts. It
 keeps the candidate only when average output throughput improves by more than
 5%; otherwise it selects ordinary decoding. The result is saved and reused.
-This adds benchmark requests and model restarts to initial setup. Existing
-selections are never stopped for automatic benchmarking. Explicit `mtp` or
-`dflash2` overrides skip this comparison, while retaining the readiness check.
+Existing selections are never stopped for automatic benchmarking. Explicit
+`mtp`, `dflash2`, or `dspark` overrides skip this comparison while retaining the
+vision/tool-call readiness check.
 
-The DFlash2 download adds 3.58 GiB and reserves another 2 GiB of workspace. It
-uses the same pinned-download, checksum, resume, and restart verification as
-the target model. MTP weights are already included in the selected Ornith and
-Qwen files. Nex's configuration contains an MTP field, but that alone does not
-provide usable draft weights. Existing Flash Attention, GPU offload, and cache
-tuning still apply to Nex.
+Use `--acceleration auto|none|mtp|dflash2|dspark` to override the automatic
+choice. Draft sidecars are downloaded only when that acceleration is selected.
+Stop the runtime before changing acceleration.
 
-Use `--acceleration auto|none|mtp|dflash2` to override the automatic choice.
-Incompatible or oversized drafts are rejected. `none` is useful for comparing
-performance or diagnosing a runtime issue; target weights are reused. Stop the
-runtime before changing acceleration. The final accelerated runtime must pass
-the image/tool-call check before setup changes the harness default. Speed gains
-depend on draft acceptance, prompts, context length, and hardware; no fixed
-speedup multiplier is promised.
+### Reasoning effort and chat templates
+
+BetterWright maps `--effort none|low|medium|high|xhigh|max` to each model's
+verified Jinja chat-template vocabulary and preserves `reasoning_content` across
+multi-turn tool calls:
+
+| Model | Template `reasoning_effort` values | Default effort | Multi-turn reasoning preservation |
+| --- | --- | --- | --- |
+| `mistral-5-nano` | `low`, `high`, `max` (`none` maps to `low`, `medium` to `high`, `xhigh` to `max`) | `high` (`low` for `speed`) | Preserved |
+| `qwen4-35b` | `off`, `low`, `high`, `xhigh` (`none` maps to `off`, `medium` to `high`, `max` to `xhigh`) with `preserve_thinking: true` | `high` (`low` for `speed`) | Preserved |
+| `muse-glimmer-1.5` | `low`, `medium`, `high`, `xhigh` (`none` maps to `low`, `max` to `xhigh`) | `medium` (`low` for `speed`) | Preserved |
+| `inkling-2-mini` | `none`, `low`, `medium`, `high`, `xhigh`, `max` | `medium` (`low` for `speed`) | Preserved |
+| `qwen-27b-gsq`, `qwen-27b-escha` | `enable_thinking` + `low`/`medium`/`xhigh` | `none` (thinking off) | Preserved |
 
 ## Choices and lifecycle
 
 ```bash
 betterwright --local --preference speed
 betterwright --local --preference quality
-betterwright --local --model ornith-35b --quant Q5_K_M
-betterwright --local --acceleration auto
+betterwright --local --model mistral-5-nano --quant UD-Q4_K_XL
+betterwright --local --model mistral-5-nano --moe-offload
+betterwright --local --model qwen4-35b --context 131072
+betterwright --local --model muse-glimmer-1.5 --acceleration dflash2
+betterwright --local --model muse-glimmer-1.5-nvfp4
+betterwright --local --model inkling-2-mini --acceleration dspark
+betterwright local models
+betterwright local models --json
+betterwright local use qwen4-35b
+betterwright local rm --unused
+betterwright local rm ornith-9b
 betterwright local plan --json
 betterwright local status --json
 betterwright local stop
 betterwright local start
 ```
 
-`local setup` is equivalent to `--local`. Model overrides are `nex-mini`,
-`ornith-35b`, `ornith-9b`, `qwen-27b`, `qwen-27b-gsq`, and `qwen-27b-escha`. Quant overrides must be compatible
-reviewed variants that fit: Q4_K_M, Q5_K_M, Q6_K, Q8_0, IQ3_S, NVFP4, FP8,
-or the Escha-W2 exception.
+`local setup` is equivalent to `--local`. Model overrides are `mistral-5-nano`,
+`muse-glimmer-1.5`, `muse-glimmer-1.5-nvfp4`, `qwen4-35b`, `inkling-2-mini`,
+`ornith-9b`, `ornith-35b`, `nex-mini`, `qwen-27b`, `qwen-27b-gsq`, and
+`qwen-27b-escha`. Context overrides accept `--context 32768|65536|131072` up to
+each model's managed cap (128K for the new 1M-context models, 64K for legacy
+models). `local use <model>` switches `selection.json` between already-downloaded,
+SHA-256-verified models with zero network traffic; `local rm <model> | --unused | --all`
+reclaims disk space without deleting a running model.
 
-`local plan` is a read-only estimate from native hardware information. On a
-Vulkan-only host without native NVIDIA information, run setup to install the
-small runtime and enumerate actual devices. Setup makes the final choice from
-that enumeration. It prints the model, source, quant, context, and download size.
+`local models` and `local plan` are read-only estimates from native hardware
+information. On a Vulkan-only host without native NVIDIA information, run
+setup to install the small runtime and enumerate actual devices.
 
 `local stop` releases model memory while keeping downloaded files and the
 selection. A later harness task starts it again automatically. Stop a running
 model before choosing a different one. Repeating setup reuses checksum-verified
 files, resumes partial downloads, and reruns the readiness check. A failed setup
-preserves the previous selection. Concurrent setup/start attempts are locked, and stop waits for an
-in-progress startup before releasing model memory. An invalid saved selection
-produces an explicit repair error; it never silently redirects a local task to
-a configured cloud provider. Select another model explicitly to use it.
+preserves the previous selection. Concurrent setup/start attempts are locked,
+and stop waits for an in-progress startup before releasing model memory. An
+invalid saved selection produces an explicit repair error; it never silently
+redirects a local task to a configured cloud provider.
 
 Installation lives under `~/.betterwright/local-ai` (or
-`BETTERWRIGHT_HOME/local-ai`). Model downloads need roughly 6–38 GiB depending on
-the quant. Each isolated vLLM or Escha Python installation additionally reserves 30 GiB;
-llama.cpp needs much less. Setup checks free disk space with safety headroom and
-downloads model weights only on the machine where the command runs. To remove the installation,
-stop it, then delete this `local-ai` directory. That also removes the default.
+`BETTERWRIGHT_HOME/local-ai`). Model downloads range from roughly 6 GiB
+(`ornith-9b`) to 60 GiB (`mistral-5-nano` `UD-Q8_K_XL` with vision and MTP).
+Legacy vLLM or Escha Python installations additionally reserve 30 GiB;
+`llama.cpp` needs much less. To remove the installation, stop it, then delete
+the `local-ai` directory.
 
-Every fresh model load rechecks the catalog SHA-256 hashes. If a supervisor
-becomes unreachable, startup retains its ownership record and refuses to start
-a replacement until both recorded processes are conclusively gone. Stop never
-kills a process based only on a stale PID. A suspended owner must be resumed
-or its recorded processes stopped before lifecycle commands can recover.
-
-The inference API binds only to `127.0.0.1`, uses a randomly generated private
-key, and has a separate authenticated supervisor for start/status/stop. Status
-output omits the key. Runtime output is in `local-ai/runtime.log`. Initial setup
-needs GitHub, Hugging Face and, for vLLM or Escha, Python package downloads. Subsequent
-inference loads local weights with Hugging Face offline mode enabled. Browser
-network access continues to follow BetterWright's normal guard policy.
+Every fresh model load rechecks the catalog SHA-256 hashes. The inference API
+binds only to `127.0.0.1`, uses a randomly generated private key, and has a
+separate authenticated supervisor for start/status/stop. Status output omits the
+key. Runtime output is in `local-ai/runtime.log`. Subsequent inference loads
+local weights with Hugging Face offline mode enabled.
 
 ## Model provenance and validation
 
 The catalog pins repository revisions, byte sizes, and SHA-256 hashes. Downloads
 stream to resumable partial files, are verified, then atomically installed.
-Runtime archives are also versioned and checksummed. The vLLM environment pins
-Python 3.12.13 and all 196 Python package versions, installing wheels only.
-A private GCC 14.3.0 C/C++ toolchain supports Triton and CUDA runtime
-compilation without sudo or a system compiler. All 19 conda-forge toolchain
-archives are pinned by SHA-256 and installed offline using pinned micromamba. No model repository code
-is executed with `trust_remote_code`. Escha executes its explicitly pinned,
-checksummed launcher and runtime patch from the reviewed vision repository.
+Runtime archives are also versioned and checksummed. No model repository code
+is executed with `trust_remote_code`.
 
-- [Nex-N2.5-mini](https://huggingface.co/nex-agi/Nex-N2.5-mini), using
-  [Bartowski's GGUFs](https://huggingface.co/bartowski/nex-agi_Nex-N2.5-mini-GGUF).
-- [Ornith 9B GGUFs](https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF) and
-  [Ornith 35B-A3B GGUFs](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B-GGUF),
-  published by the model authors.
-- [Unsloth Qwen3.8-27B NVFP4](https://huggingface.co/unsloth/Qwen3.8-27B-NVFP4)
-  and [Qwen's FP8](https://huggingface.co/Qwen/Qwen3.8-27B-FP8).
-- [Inco AI's DFlash2 drafter](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2),
-  configured using the [vLLM Qwen recipe](https://recipes.vllm.ai/Qwen/Qwen3.8-27B).
-- [llama.cpp speculative decoding](https://github.com/ggml-org/llama.cpp/blob/b10902/docs/speculative.md).
-
-Automated tests cover the hardware/quant matrix, download corruption and resume,
-setup failure behavior, private service lifecycle, suspended startup cancellation,
-and process-ID reuse. Real acceptance tests exercise initial image/tool-call
-validation, the saved harness default, guarded browser navigation and clicking,
-result verification, screenshot proof, and stop/restart:
-
-| Hardware | Model and quant | Acceptance result |
-| --- | --- | --- |
-| M4 Max, 64 GiB | Ornith 9B Q4_K_M, Metal | Passed, including automatic MTP comparison |
-| NVIDIA A10G, Ampere | Ornith 9B Q6_K, CUDA 12.8 | Passed, including automatic MTP comparison |
-| NVIDIA H200, Hopper | Qwen 27B FP8, vLLM | Passed with DFlash2 and ordinary decoding |
-| NVIDIA L40S, Ada | Qwen 27B FP8, vLLM | Passed with DFlash2 and ordinary decoding |
-| Rented RTX Pro 6000, Blackwell | Unsloth Qwen 27B NVFP4, vLLM | Passed with DFlash2 and ordinary decoding |
-| AMD Instinct MI300X, 192 GiB | Nex Q8_0, ROCm 10.0 | Passed; Ornith 9B Q6_K also passed image/tool checks with MTP and ordinary decoding |
-
-On three synthetic 256-token JSON, code, and workflow requests, DFlash2 improved
-end-to-end throughput by 2.8–4.5× on Blackwell, 2.9–4.1× on H200, and 3.8–4.9×
-on L40S. On MI300X, Nex decoded at 134–137 tokens/s; Ornith's MTP decoded at
-174–241 tokens/s versus 132–133 with ordinary decoding. The first-install
-speed check selected MTP on A10G (97.6 versus 57.5 output tokens/s) and ordinary
-decoding on M4 Max (61.0 versus 52.9). These are short acceptance measurements,
-not guarantees for longer contexts or other workloads.
-
-The first Nex browser run completed the requested interaction but used the wrong
-screenshot API and did not register proof. Repeating with an explicit instruction
-to use `screenshot({kind:'proof'})` passed the proof-file assertion. Local model
-outputs still require the harness's normal result and proof verification.
-
-Windows, consumer Radeon/Intel GPUs, Instinct families other than MI300X,
-RTX 5090 with 32 GiB, and Nex on Metal
-still need physical acceptance testing. Cross-platform CI and hardware fixtures
-do not establish universal compatibility. Each installation performs its own
-image/tool check before the harness default changes.
+- [Mistral 5 Nano Preview (`NemoChonk-Nano-95B-A7B-Preview`)](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview),
+  using [Unsloth's Dynamic GGUFs, vision projectors, and Q8_0 MTP sidecar](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF).
+- [Muse Glimmer 1.5 30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B),
+  using [Unsloth's Dynamic GGUFs, vision projectors, and DFlash2 drafters](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF)
+  plus Meta's official [NVFP4 checkpoint](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4)
+  and [NVFP4 DFlash-2 assistant](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant)
+  for vLLM 0.35.0 on Blackwell GPUs.
+- [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B),
+  using [Unsloth's Dynamic GGUFs, vision projector, built-in MTP, and Q8_0 DFlash2 drafter](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF).
+- [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini),
+  using [ISTA-DASLab's GSQ-RCO IQ3_S GGUF](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF)
+  and [Unsloth's Dynamic GGUFs with DSpark drafters](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF).
+- Legacy profiles:
+  [Nex-N2.5-mini](https://huggingface.co/bartowski/nex-agi_Nex-N2.5-mini-GGUF),
+  [Ornith 9B](https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF),
+  [Ornith 35B-A3B](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B-GGUF),
+  [Unsloth Qwen3.8-27B NVFP4](https://huggingface.co/unsloth/Qwen3.8-27B-NVFP4),
+  [Qwen3.8-27B FP8](https://huggingface.co/Qwen/Qwen3.8-27B-FP8),
+  [Inco AI DFlash2](https://huggingface.co/incoai/Qwen3.8-27B-DFlash2),
+  [GSQ-RCO IQ3_S](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF),
+  and [Escha W2 Vision](https://huggingface.co/ProCreations/Qwen3.8-27B-Escha-W2-Vision).
+- [llama.cpp speculative decoding](https://github.com/ggml-org/llama.cpp/blob/b13583/docs/speculative.md).
 
 Maintainers can run `bun run build:harness` followed by
-`bun research/verify-local-ai-catalog.ts` to verify every model/draft pin against
-its immutable Hugging Face revision without downloading weights. For a vLLM
-refresh, resolve the exact top-level version using pinned uv with
-`pip compile --python-version 3.12.13 --python-platform x86_64-manylinux_2_35
---only-binary :all: --no-annotate --no-header --strip-extras`, review every changed
-pin in `src/local-ai-vllm-lock.ts`, and repeat fresh GPU acceptance testing.
+`bun research/verify-local-ai-catalog.ts` to verify every model and draft pin
+against its immutable Hugging Face revision without downloading weights.
 
-The GNU compiler lock was resolved with micromamba 2.9.0 for `linux-64`,
-`CONDA_OVERRIDE_GLIBC=2.35`, `gcc_linux-64=14.3.0`, and `gxx_linux-64=14.3.0`
-from conda-forge. Review the complete resolved archive URLs, sizes, and SHA-256
-hashes in `src/local-ai-toolchain-lock.ts` whenever refreshing it. Setup installs
-these verified archives offline; it does not resolve newer compiler packages.
-
-## Compact 27B models for long agent histories
-
-```bash
-# Portable 24 GB default: GSQ IQ3_S, native MTP, Q8_0 KV cache, 64K context.
-betterwright --local --model qwen-27b-gsq
-
-# Linux NVIDIA Ampere+ with at least 23.75 GiB free: Escha, FP8 KV, 64K.
-betterwright --local --model qwen-27b-escha
-```
-
-[GSQ-RCO IQ3_S](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF)
-uses the publisher's MTP-bearing GGUF plus its vision projector. This path uses
-BetterWright's existing pinned llama.cpp runtime across compatible CUDA, Metal,
-Vulkan, and ROCm devices. Native MTP is enabled; DFlash2 is not wired into this
-GGUF runtime. Automatic setup retains MTP only if the initial speed comparison
-improves throughput; use `--acceleration mtp` to select it explicitly.
-
-[Escha W2 Vision](https://huggingface.co/ProCreations/Qwen3.8-27B-Escha-W2-Vision)
-restores the original Qwen vision encoder and merger to the Escha language
-checkpoint. It installs a separate Python 3.12 environment, a private pinned
-NUMA library for fresh Linux hosts, and the vendor's
-SGLang fork, PyTorch 2.9.1+cu128, and Transformers 5.10.2. A hash-checked runtime
-patch keeps the existing INT8 embeddings compact and prevents authentication
-keys from appearing in the server configuration log. Its MTP and vision weights
-retain their original precision. This runtime supports Linux NVIDIA only; it
-is not an AMD, Apple, Ollama, or standard Transformers format.
-
-The default compact-Qwen request disables thinking. Explicit `--effort low` or
-`medium` enables that template effort; `high`, `xhigh`, and `max` select Qwen's `xhigh` template effort while using the HTTP API's supported `high` value.
-`--effort none` disables thinking with valid API controls.
-
-Escha uses FP8 E4M3 KV cache; GSQ uses Q8_0 K/V cache. These cache formats are
-separate from weight quantization. Escha's default KV scale is 1.0, with no
-separately calibrated scales in this checkpoint. The model card documents the
-capability tests and their limits. An 8K fallback is not used to make the 27B
-models fit a smaller card. The window includes prompts, screenshots, tool
-history, and generated output, so a harness must still budget or compact history
-before it is exhausted.
-
-Validation was performed on one RTX PRO 6000 Blackwell. Escha's 24 GiB allocation
-profiles passed synthetic vision/tool and long-history retrieval checks at 64K
-and 128K. These are allocation-profile measurements, not tests on a physical
-RTX 4090 or a guarantee of complete visual/reasoning benchmark parity. The
-managed default is 64K. See the [validation record](local-ai-27b-validation.md)
-for GSQ measurements and installer checks. Existing NVFP4/DFlash2 choices on larger
-Blackwell GPUs remain available.
+Automated tests cover the hardware/quant matrix, VRAM vs lazy-mapped engram
+accounting, DFlash2/DSpark/MTP sidecar argument generation, Jinja-safe
+reasoning-effort mapping, multi-turn `reasoning_content` preservation, download
+corruption and resume, setup failure behavior, private service lifecycle, and
+process-ID reuse. Each live installation performs its own vision/tool-call check
+before changing the harness default. See [local-ai-27b-validation.md](local-ai-27b-validation.md)
+for the earlier compact 27B physical validation record.

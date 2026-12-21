@@ -65,6 +65,7 @@ export const VALUE_FLAGS = new Set([
   "--quality",
   "--preference",
   "--acceleration",
+  "--context",
   "--quant",
   "--locale",
   "--model",

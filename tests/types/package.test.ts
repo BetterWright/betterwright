@@ -57,6 +57,7 @@ import {
   endpointDiscoverySources,
   endpointModel,
   endpointSourceName,
+  geminiModel,
   listEndpointModels,
   MODEL_ENDPOINT_PRESETS,
   type ModelEndpointSource,
@@ -68,6 +69,7 @@ import {
   sealTranscript,
 } from "betterwright/agent";
 import { type CodexAuth, type LoginResult, loadCodexAuth, loginProvider } from "betterwright/auth";
+import { type McpHttpServerHandle, mcpTransportFromEnv, startMcpHttpServer } from "betterwright/mcp-server";
 import type { PiImageContentBlock } from "betterwright/pi";
 import createBetterWrightPiExtension, {
   createPiExtension,
@@ -177,24 +179,30 @@ const customModel: AgentModel = {
     return { text: "", toolCalls: [] };
   },
 };
-const resolvedModel: AgentModel = resolveModel("claude-opus-4-8");
+const resolvedModel: AgentModel = resolveModel("claude-opus-5-6");
+const geminiAdapter: AgentModel = geminiModel({ model: "gemini-4-neon", apiKey: "k" });
 const selectedModel: Promise<AgentModel> =
   resolveModelSelection("qwen3:8b");
 const modelChoices = modelSelectionChoices(nativeModelCatalog());
-const claudeAdapter: AgentModel = claudeModel({ model: "claude-fable-5", effort: "low" });
+const claudeAdapter: AgentModel = claudeModel({ model: "claude-opus-5-6", effort: "low" });
 const endpointAdapter: AgentModel = endpointModel({
-  source: "ollama",
-  model: "qwen3:8b",
+  source: "mlx",
+  model: "mlx-community/Qwen4-35B-A3B-4bit",
+  contextWindow: 131072,
 });
 const customEndpointAdapter: AgentModel = endpointModel({
   baseURL: "https://models.example/v1",
   model: "vendor/opaque-id",
 });
 const endpointModels: Promise<{
-  source: "openrouter" | "cerebras" | "ollama" | "vllm" | "custom";
+  source: "openrouter" | "cerebras" | "ollama" | "vllm" | "mlx" | "custom";
   baseURL: string;
   models: string[];
 }> = listEndpointModels({ source: "vllm" });
+const mcpTransportConfig = mcpTransportFromEnv({}, { transport: "http", port: 0 });
+const mcpHttpFactory: () => Promise<McpHttpServerHandle> = () =>
+  startMcpHttpServer({}, { port: 0 });
+void [geminiAdapter, mcpTransportConfig, mcpHttpFactory];
 const openRouterBaseURL: string | null =
   MODEL_ENDPOINT_PRESETS.openrouter.baseURL;
 const agentResult: Promise<AgentResult> = runAgentTask({

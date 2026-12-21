@@ -349,7 +349,7 @@ export const cases: E2ECase[] = [
   browserCase("snapshot-refs", "Snapshot refs are actionable and selector scopes exclude unrelated content", async ctx => {
     const server = await serveBrowserFixture(ctx, { "/": documentHtml('<aside>Outside sentinel</aside><main id="main"><button onclick="this.textContent=\'Saved\'">Save record</button><a href="/target">Details</a></main>') });
     const initial = result(await ctx.run(`await page.goto(${JSON.stringify(server.origin)}); return snapshot({interactive:true});`));
-    const ref = /button "Save record"[^\n]*\[ref=(e\d+)\]/.exec(initial)?.[1];
+    const ref = /button "Save record"[^\n]*\[ref=((?:f\d+)*e\d+)\]/.exec(initial)?.[1];
     assert.ok(ref, initial);
     const actual = result(await ctx.run(`
       await page.locator(${JSON.stringify(`aria-ref=${ref}`)}).click();
@@ -357,7 +357,7 @@ export const cases: E2ECase[] = [
     `));
     assert.equal(actual.button, "Saved");
     assert.match(actual.scoped, /Saved/);
-    assert.match(actual.scoped, /\/url: \/target/);
+    assert.match(actual.scoped, /\/url: \/?target/);
     assert.doesNotMatch(actual.scoped, /Outside sentinel/);
   }),
 

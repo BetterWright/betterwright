@@ -3320,9 +3320,9 @@ test("interactive snapshots expose refs that aria-ref locators can act on", opts
       return snapshot({interactive: true});
     `);
     assert.equal(snap.ok, true, snap.error);
-    assert.match(snap.result, /button "Go" \[ref=(e\d+)\]/);
+    assert.match(snap.result, /button "Go" \[ref=((?:f\d+)*e\d+)\]/);
     assert.ok(!snap.result.includes("static prose"), snap.result);
-    const ref = snap.result.match(/button "Go" \[ref=(e\d+)\]/)[1];
+    const ref = snap.result.match(/button "Go" \[ref=((?:f\d+)*e\d+)\]/)[1];
     const clicked = await bw.run(`
       await page.locator('aria-ref=${ref}').click();
       return page.locator('h1').textContent();
@@ -3511,7 +3511,7 @@ test("snapshot compresses wrappers and urls but keeps refs actionable", opts, as
     `);
     assert.equal(result.ok, true, result.error);
     // Wrapper divs are unwrapped, /url dropped, paragraphs merged into text.
-    assert.match(result.result.plain, /link "Docs" \[ref=e\d+\]/);
+    assert.match(result.result.plain, /link "Docs" \[ref=(?:f\d+)*e\d+\]/);
     assert.ok(!result.result.plain.includes("/url"), result.result.plain);
     assert.match(result.result.plain, /text: First\. Second\./);
     assert.match(result.result.withUrls, /\/url: \/docs/);
@@ -4256,7 +4256,7 @@ test("an image-grid challenge is solvable with aria-ref tile clicks and Verify",
       \`);
       const tree = await snapshot({interactive: true});
       const refFor = (label) =>
-        (tree.match(new RegExp('"' + label + '" \\\\[ref=(e\\\\d+)\\\\]')) || [])[1];
+        (tree.match(new RegExp('"' + label + '" \\\\[ref=((?:f\\\\d+)*e\\\\d+)\\\\]')) || [])[1];
       for (const label of ['tile 0', 'tile 2', 'tile 4']) {
         await human.click(page.locator('aria-ref=' + refFor(label)));
       }

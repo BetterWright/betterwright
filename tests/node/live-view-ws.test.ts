@@ -202,3 +202,20 @@ test("protocol pings from the client are answered with pongs", async () => {
     server.close();
   }
 });
+
+test("empty client close frames reply with a valid RFC 6455 status code instead of 1005", async () => {
+  const server = await startServer(() => {});
+  try {
+    const client = new WebSocket(`ws://127.0.0.1:${serverPort(server)}/`);
+    const errors: unknown[] = [];
+    client.addEventListener("error", (event) => errors.push(event));
+    await once(client, "open");
+    const closed = once(client, "close");
+    client.close();
+    const [event] = await closed;
+    assert.equal(errors.length, 0);
+    assert.equal(event.code, 1000);
+  } finally {
+    server.close();
+  }
+});

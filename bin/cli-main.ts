@@ -2212,10 +2212,10 @@ async function cmdAuth(rest) {
     );
     const model =
       result.provider === "codex"
-        ? process.env.BETTERWRIGHT_CODEX_MODEL || "gpt-5.6-sol"
+        ? process.env.BETTERWRIGHT_CODEX_MODEL || "gpt-6.2-sol"
         : process.env.BETTERWRIGHT_GROK_MODEL ||
           process.env.XAI_MODEL ||
-          "grok-4.3";
+          "grok-4.7";
     console.log(`Run a task with: betterwright exec "<task>" --model ${model}`);
     return 0;
   } catch (error) {
@@ -2431,10 +2431,41 @@ export async function runCli() {
         return ok ? 0 : 1;
       }
       const { runMcpServer } = await import("../src/mcp-server.js");
-      await runMcpServer({
-        ...process.env,
-        BETTERWRIGHT_AD_BLOCK: (browserOptionsFromFlags(flags).adBlock ?? true) ? "1" : "0",
-      });
+      let httpFlag = false;
+      let httpAssigned = false;
+      let httpRaw: string | null = null;
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === "--http") {
+          httpFlag = true;
+          if (i + 1 < rest.length) httpRaw = rest[i + 1];
+        } else if (rest[i].startsWith("--http=")) {
+          httpFlag = true;
+          httpAssigned = true;
+          httpRaw = rest[i].slice("--http=".length);
+        }
+      }
+      const host = flagValue(rest, "--host");
+      const allowRemote = rest.includes("--allow-remote");
+      let port: number | undefined;
+      if (httpFlag && (httpAssigned || (httpRaw !== null && (!httpRaw.startsWith("-") || /^-\d/.test(httpRaw))))) {
+        port = httpRaw ? Number(httpRaw) : Number.NaN;
+        if (!Number.isInteger(port) || port < 0 || port > 65535) {
+          console.error(`Invalid --http port "${httpRaw ?? ""}". Use an integer between 0 and 65535.`);
+          return 1;
+        }
+      }
+      await runMcpServer(
+        {
+          ...process.env,
+          BETTERWRIGHT_AD_BLOCK: (browserOptionsFromFlags(flags).adBlock ?? true) ? "1" : "0",
+        },
+        {
+          transport: httpFlag ? "http" : undefined,
+          port,
+          host: host || undefined,
+          allowRemote: allowRemote || undefined,
+        },
+      );
       return 0;
     }
     default:

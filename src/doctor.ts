@@ -38,7 +38,7 @@ import { staleAgentSkillReport } from "./skill-install.js";
 
 const require = createRequire(import.meta.url);
 
-export const PINNED_PLAYWRIGHT_VERSION = "1.61.1";
+export const PINNED_PLAYWRIGHT_VERSION = "1.66.1";
 
 /** Version of the optional patchright-core stealth driver, or null if absent. */
 export function stealthDriverVersion() {
@@ -229,6 +229,7 @@ export function modelReadiness({ env = process.env, auth = null }: any = {}) {
   if (env.CEREBRAS_API_KEY) sources.push("cerebras (CEREBRAS_API_KEY)");
   if (env.XAI_API_KEY || env.GROK_API_KEY) sources.push("grok (API key)");
   if (env.OPENAI_API_KEY) sources.push("codex (OPENAI_API_KEY)");
+  if (env.GEMINI_API_KEY || env.GOOGLE_API_KEY) sources.push("gemini (GEMINI_API_KEY)");
   const anthropicKeyNoSdk =
     Boolean(env.ANTHROPIC_API_KEY) && !moduleAvailable("@anthropic-ai/sdk");
   return { sources, anthropicKeyNoSdk, localError };
@@ -254,36 +255,43 @@ export function preferredModelId({ env = process.env, auth = null }: any = {}) {
   const codex = auth ? Boolean(auth.codex) : Boolean(loadCodexAuth());
   const grok = auth ? Boolean(auth.grok) : Boolean(loadGrokAuth());
   if (env.ANTHROPIC_API_KEY && moduleAvailable("@anthropic-ai/sdk")) {
-    return { model: "claude-opus-4-8", reason: "ANTHROPIC_API_KEY", configured: true };
+    return { model: env.BETTERWRIGHT_CLAUDE_MODEL || "claude-opus-5-6", reason: "ANTHROPIC_API_KEY", configured: true };
   }
   if (codex) {
     return {
-      model: env.BETTERWRIGHT_CODEX_MODEL || "gpt-5.6-sol",
+      model: env.BETTERWRIGHT_CODEX_MODEL || "gpt-6.2-sol",
       reason: "signed in with `auth --login codex`",
       configured: true,
     };
   }
   if (grok) {
     return {
-      model: env.BETTERWRIGHT_GROK_MODEL || env.XAI_MODEL || "grok-4.3",
+      model: env.BETTERWRIGHT_GROK_MODEL || env.XAI_MODEL || "grok-4.7",
       reason: "signed in with `auth --login grok`",
       configured: true,
     };
   }
-  // A bare `gpt-…`/`grok-…` id resolves to the native codex/grok adapter, and
+  // A bare `gpt-…`/`grok-…`/`gemini-…` id resolves to its native adapter, and
   // those adapters accept a plain API key as readily as an OAuth sign-in. Not
   // honouring the key here is what made `exec` refuse a setup that worked.
   if (env.OPENAI_API_KEY) {
     return {
-      model: env.BETTERWRIGHT_CODEX_MODEL || "gpt-5.6-sol",
+      model: env.BETTERWRIGHT_CODEX_MODEL || "gpt-6.2-sol",
       reason: "OPENAI_API_KEY",
       configured: true,
     };
   }
   if (env.XAI_API_KEY || env.GROK_API_KEY) {
     return {
-      model: env.BETTERWRIGHT_GROK_MODEL || env.XAI_MODEL || "grok-4.3",
+      model: env.BETTERWRIGHT_GROK_MODEL || env.XAI_MODEL || "grok-4.7",
       reason: "XAI_API_KEY",
+      configured: true,
+    };
+  }
+  if (env.GEMINI_API_KEY || env.GOOGLE_API_KEY) {
+    return {
+      model: env.BETTERWRIGHT_GEMINI_MODEL || env.GEMINI_MODEL || "gemini-4-neon",
+      reason: env.GEMINI_API_KEY ? "GEMINI_API_KEY" : "GOOGLE_API_KEY",
       configured: true,
     };
   }
@@ -294,9 +302,9 @@ export function preferredModelId({ env = process.env, auth = null }: any = {}) {
       configured: true,
     };
   }
-  // OpenRouter, Ollama, and vLLM have no bare-id default — a model there has
-  // to be named `source/id` — so they are usable but cannot supply a default.
-  return { model: "claude-opus-4-8", reason: "default", configured: false };
+  // OpenRouter, Ollama, vLLM, and MLX have no bare-id default — a model there
+  // has to be named `source/id` — so they are usable but cannot supply a default.
+  return { model: "claude-opus-5-6", reason: "default", configured: false };
 }
 
 /** One line telling the user how to get a usable model, or null when fine. */
@@ -309,7 +317,7 @@ export function modelSetupHint({ env = process.env, auth = null }: any = {}) {
     // backend is configured" here would be false and would leave them stuck.
     return (
       `A model backend is available (${sources.join(", ")}), but those sources have no default model id.\n` +
-      "  Name one:  --model openrouter/<id>   (or ollama/<id>, vllm/<id>)\n" +
+      "  Name one:  --model openrouter/<id>   (or ollama/<id>, vllm/<id>, mlx/<id>)\n" +
       "  List them: betterwright models"
     );
   }
@@ -318,8 +326,9 @@ export function modelSetupHint({ env = process.env, auth = null }: any = {}) {
     "  Sign in:  betterwright auth --login codex     (a ChatGPT/Codex subscription)\n" +
     "        or:  betterwright auth --login grok\n" +
     `        or:  export ANTHROPIC_API_KEY=… && ${installHint("@anthropic-ai/sdk")}\n` +
+    "        or:  export GEMINI_API_KEY=…     (Google Gemini 4 Neon)\n" +
     "        or:  export CEREBRAS_API_KEY=…   (Cerebras Qwen 3.8 27B)\n" +
-    "  Local:    run Ollama, then --model ollama/<id>   (see `betterwright models`)"
+    "  Local:    betterwright --local  (or Ollama/vLLM/MLX: --model ollama/<id>)"
   );
 }
 
