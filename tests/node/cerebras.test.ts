@@ -18,7 +18,7 @@ test("Cerebras selects its endpoint and auth without changing opaque model IDs",
     assert.equal(url, "https://api.cerebras.ai/v1/chat/completions"); assert.equal(init.headers.authorization, "Bearer cerebras-test");
     assert.equal(init.headers["HTTP-Referer"], undefined); assert.equal(init.redirect, "error");
     const body = JSON.parse(init.body);
-    assert.equal(body.model, "qwen-3.8-27b"); assert.equal(body.max_completion_tokens, 4096); assert.equal(body.max_tokens, undefined);
+    assert.equal(body.model, "qwen-3.8-27b"); assert.equal(body.max_completion_tokens, 16384); assert.equal(body.max_tokens, undefined);
     assert.equal(body.reasoning_effort, "low"); assert.equal(body.parallel_tool_calls, undefined); assert.equal(body.response_format, undefined);
     assert.equal(body.tools[0].function.name, "browser"); assert.equal(body.tool_choice, "auto");
     return completion();

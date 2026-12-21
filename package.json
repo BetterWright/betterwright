@@ -1,6 +1,6 @@
 {
   "name": "betterwright",
-  "version": "2.9.1",
+  "version": "2.10.0",
   "description": "A persistent, policy-guarded Playwright browser for AI agents with network controls, trusted credential filling, proof screenshots, and CAPTCHA helpers.",
   "type": "module",
   "main": "dist/src/index.js",
@@ -117,9 +117,9 @@
     "prepublishOnly": "bun run release:check"
   },
   "engines": {
-    "bun": ">=1.4.0"
+    "bun": ">=1.4.5"
   },
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.5",
   "publishConfig": {
     "access": "public"
   },
@@ -129,12 +129,12 @@
     ]
   },
   "dependencies": {
-    "@ghostery/adblocker-playwright": "2.18.2",
-    "playwright-core": "1.61.1",
-    "tldts": "7.4.9"
+    "@ghostery/adblocker-playwright": "2.20.3",
+    "playwright-core": "1.66.1",
+    "tldts": "7.6.10"
   },
   "peerDependencies": {
-    "electron": ">=43.4.1",
+    "electron": ">=45.8.2",
     "@anthropic-ai/sdk": ">=0.30.0",
     "@modelcontextprotocol/sdk": ">=1.13.0"
   },
@@ -171,18 +171,18 @@
   "homepage": "https://github.com/BetterWright/betterwright#readme",
   "devDependencies": {
     "@electron/asar": "4.3.0",
-    "electron": "43.4.1",
+    "electron": "45.8.2",
     "@types/ws": "8.5.13",
-    "@biomejs/biome": "^2.5.12",
-    "@modelcontextprotocol/sdk": "^1.29.0",
-    "@oxlint/plugins": "^1.82.0",
+    "@biomejs/biome": "^2.6.11",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@oxlint/plugins": "^1.99.0",
     "@types/node": "^22.20.1",
-    "oxlint": "^1.82.0",
-    "typescript": "^7.0.2"
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2"
   },
   "optionalDependencies": {
     "ws": "8.21.0",
-    "patchright-core": "1.61.1",
+    "patchright-core": "1.66.1",
     "rookie-cookies": "0.6.0"
   }
 }

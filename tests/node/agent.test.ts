@@ -9,10 +9,12 @@ import {
   claudeModel,
   codexModel,
   endpointModel,
+  geminiModel,
   grokModel,
   listEndpointModels,
   MODEL_ENDPOINT_PRESETS,
   modelSelectionChoices,
+  nativeModelCatalog,
   openaiModel,
   resolveModel,
   resolveModelSelection,
@@ -2011,7 +2013,7 @@ test("codex OAuth session calls the ChatGPT backend with the account header", as
   };
   try {
     const model = codexModel({ fetchImpl, effort: "low" });
-    assert.equal(model.modelId, "gpt-5.6-sol", "defaults to the codex slug");
+    assert.equal(model.modelId, "gpt-6.2-sol", "defaults to the codex slug");
     const out = await model.complete({ system: "s", messages: [{ role: "user", text: "hi" }], tools: [] });
     assert.equal(out.text, "hi");
     assert.match(captured.url, /chatgpt\.com\/backend-api\/codex\/responses$/);
@@ -2745,4 +2747,99 @@ process.stdout.write(JSON.stringify({ ok: result.ok, reason: result.reason }));
 `,
   );
   assert.deepEqual(out, { ok: false, reason: "timeout" });
+});
+
+test("geminiModel adapter and MLX preset resolve and send well-formed requests", async () => {
+  let captured: any;
+  const fetchImpl = async (url, init) => {
+    captured = { url, headers: init.headers, body: JSON.parse(init.body) };
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { choices: [{ message: { content: "gemini ok" }, finish_reason: "stop" }] };
+      },
+    };
+  };
+  const gemini = geminiModel({ apiKey: "gem-secret", fetchImpl });
+  assert.equal(gemini.name, "gemini");
+  assert.equal(gemini.modelId, "gemini-4-neon");
+  const out = await gemini.complete({ system: "s", messages: [{ role: "user", text: "hi" }], tools: [] });
+  assert.equal(out.text, "gemini ok");
+  assert.equal(captured.url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+  assert.equal(captured.headers.authorization, "Bearer gem-secret");
+  assert.equal(captured.body.max_tokens, 16384, "active reasoning effort raises default max_tokens to 16384");
+  assert.equal(captured.body.reasoning_effort, "low");
+
+  const resolvedGemini = resolveModel("gemini-4-helium", { apiKey: "gem-secret", fetchImpl });
+  assert.equal(resolvedGemini.name, "gemini");
+  assert.equal(resolvedGemini.modelId, "gemini-4-helium");
+  assert.ok(nativeModelCatalog().some((entry) => entry.source === "gemini" && entry.model === "gemini-4-neon"));
+
+  const mlx = resolveModel("mlx/mlx-community/Qwen4-35B-A3B-4bit");
+  assert.equal(mlx.name, "mlx");
+  assert.equal(mlx.modelId, "mlx-community/Qwen4-35B-A3B-4bit");
+  assert.equal(MODEL_ENDPOINT_PRESETS.mlx.baseURL, "http://127.0.0.1:8080/v1");
+  assert.equal(MODEL_ENDPOINT_PRESETS.mlx.requiresApiKey, false);
+});
+
+test("reasoning-aware maxTokens scales default budget without overriding explicit maxTokens", async () => {
+  const bodies: any[] = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { choices: [{ message: { content: "ok" }, finish_reason: "stop" }] };
+      },
+    };
+  };
+  await openaiModel({ baseURL: "http://127.0.0.1:1/v1", model: "m", fetchImpl }).complete({ system: "s", messages: [], tools: [] });
+  await openaiModel({ baseURL: "http://127.0.0.1:1/v1", model: "m", effort: "none", fetchImpl }).complete({ system: "s", messages: [], tools: [] });
+  await openaiModel({ baseURL: "http://127.0.0.1:1/v1", model: "m", effort: "high", fetchImpl }).complete({ system: "s", messages: [], tools: [] });
+  await openaiModel({ baseURL: "http://127.0.0.1:1/v1", model: "m", effort: "high", maxTokens: 2048, fetchImpl }).complete({ system: "s", messages: [], tools: [] });
+  assert.deepEqual(bodies.map((b) => b.max_completion_tokens), [4096, 4096, 16384, 2048]);
+});
+
+test("runAgentTask compacts stale older tool observations before tripping context_limit", async () => {
+  const bigChunk = "x".repeat(3_500);
+  const browser = fakeBrowser({
+    runs: [
+      { ok: true, result: bigChunk, artifacts: [], durationMs: 2 },
+      { ok: true, result: `${bigChunk}-recent-1`, artifacts: [], durationMs: 2 },
+      { ok: true, result: `${bigChunk}-recent-2`, artifacts: [], durationMs: 2 },
+    ],
+  });
+  let seenMessagesOnFinalTurn: any[] = [];
+  let turn = 0;
+  const model = {
+    name: "bounded",
+    contextWindow: 4_096,
+    async complete({ messages }) {
+      turn += 1;
+      if (turn <= 3) {
+        return {
+          text: "",
+          toolCalls: [{ id: `c${turn}`, name: "browser", input: { code: `return ${turn}` } }],
+        };
+      }
+      seenMessagesOnFinalTurn = messages;
+      return { text: "survived compaction", toolCalls: [] };
+    },
+  };
+  const result = await runAgentTask({
+    task: "compact older observations",
+    model,
+    browser,
+    maxTranscriptChars: 9_800,
+    liveView: false,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.answer, "survived compaction");
+  const toolTurns = seenMessagesOnFinalTurn.filter((m) => m.role === "tool");
+  assert.equal(toolTurns.length, 3);
+  assert.match(toolTurns[0].results[0].content, /^\[compacted earlier tool observation/);
+  assert.match(toolTurns[1].results[0].content, /recent-1/);
+  assert.match(toolTurns[2].results[0].content, /recent-2/);
 });

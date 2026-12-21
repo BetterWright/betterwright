@@ -52,6 +52,8 @@
 // Screenshots are returned as native MCP image content, so a client renders
 // them directly — you never hand it a file path or guess a MIME type.
 
+import crypto from "node:crypto";
+import http from "node:http";
 import { createRequire } from "node:module";
 import type { DownloadPolicy } from "../types/common.js";
 import type { BetterWrightOptions } from "../types/public.js";
@@ -69,7 +71,7 @@ import { piImageArtifacts, piImageContent } from "./pi.js";
 import { resolveProfileName } from "./profile-name.js";
 import { BROWSER_TOOL_GUIDANCE } from "./tool-guidance.js";
 import { mcpLoginInputSchema, mcpRunInputSchema } from "./tool-schemas.js";
-import { isString, type UntrustedValue } from "./untrusted-value.js";
+import { isCallable, isNumber, isRecord, isString, type UntrustedValue } from "./untrusted-value.js";
 
 const require = createRequire(import.meta.url);
 
@@ -380,6 +382,57 @@ const RECORD_INPUT_SCHEMA = {
   },
 };
 
+async function loadHttpSdk() {
+  const { StreamableHTTPServerTransport } = await importOptionalPeer(
+    "@modelcontextprotocol/sdk/server/streamableHttp.js",
+    "The MCP Streamable HTTP server",
+  );
+  return { StreamableHTTPServerTransport };
+}
+
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    return isLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function mcpTransportFromEnv(env = process.env, options: any = {}) {
+  const transport = String(
+    options.transport || env.BETTERWRIGHT_MCP_TRANSPORT || "stdio",
+  )
+    .trim()
+    .toLowerCase();
+  if (transport !== "stdio" && transport !== "http") {
+    throw new Error('MCP transport must be "stdio" or "http".');
+  }
+  const host = String(
+    options.host || env.BETTERWRIGHT_MCP_HOST || "127.0.0.1",
+  ).trim();
+  const allowRemote = Boolean(
+    options.allowRemote ?? boolEnv(env, "BETTERWRIGHT_MCP_ALLOW_REMOTE"),
+  );
+  if (transport === "http" && !isLoopbackHost(host) && !allowRemote) {
+    throw new Error(
+      `Refusing to bind the MCP HTTP server to non-loopback host "${host}". ` +
+        "Bind to 127.0.0.1 (default) or opt in explicitly with --allow-remote / BETTERWRIGHT_MCP_ALLOW_REMOTE=1.",
+    );
+  }
+  const rawPort =
+    options.port !== undefined && options.port !== null
+      ? options.port
+      : String(env.BETTERWRIGHT_MCP_PORT || "").trim() || 3333;
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error("MCP HTTP port must be an integer between 0 and 65535.");
+  }
+  const rawPath = String(options.path || "/mcp").trim() || "/mcp";
+  const endpointPath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+  return { transport, host, port, endpointPath, allowRemote };
+}
 async function loadSdk() {
   const [
     { Server },
@@ -671,12 +724,12 @@ function createMcpHandlers({ browser, downloadPolicy, liveView = liveViewFromEnv
 // A narrow pure seam for protocol capability tests without opening stdio.
 export const _createMcpHandlersForTest = createMcpHandlers;
 
-export async function runMcpServer(env = process.env, options: any = {}) {
-  const { Server, StdioServerTransport, ListToolsRequestSchema, CallToolRequestSchema } =
-    await loadSdk();
-
+function buildMcpBrowser(env = process.env, options: any = {}) {
   const launch = launchOptionsFromEnv(undefined, env);
   const downloadPolicy = launch.downloadPolicy ?? "ask";
+  if (options.browser) {
+    return { browser: options.browser, ownsBrowser: false, downloadPolicy };
+  }
   // One persistent browser for the life of the server, so pages and logins
   // survive across tool calls the way an agent expects. The built-in encrypted
   // vault enables `browser_login`; an embedding may override or disable it.
@@ -702,14 +755,147 @@ export async function runMcpServer(env = process.env, options: any = {}) {
   const locale = String(env.BETTERWRIGHT_LOCALE || "").trim();
   if (locale) browserOptions.locale = locale;
   if (Object.hasOwn(options, "vault")) browserOptions.vault = options.vault;
-  const browser = new BetterWright(browserOptions);
+  return { browser: new BetterWright(browserOptions), ownsBrowser: true, downloadPolicy };
+}
+
+/**
+ * Start a Streamable HTTP MCP server backed by one persistent BetterWright
+ * browser instance. Bound to 127.0.0.1 by default; rejects non-loopback Origin
+ * headers unless remote access was explicitly opted into.
+ */
+export async function startMcpHttpServer(env = process.env, options: any = {}) {
+  const config = mcpTransportFromEnv(env, { ...options, transport: "http" });
+  const [{ Server, ListToolsRequestSchema, CallToolRequestSchema }, { StreamableHTTPServerTransport }] =
+    await Promise.all([loadSdk(), loadHttpSdk()]);
+  const { browser, ownsBrowser, downloadPolicy } = buildMcpBrowser(env, options);
+  const handlers = createMcpHandlers({ browser, downloadPolicy, liveView: liveViewFromEnv(env) });
+  const version = require("../../package.json").version;
+
+  const sessions = new Map<string, { server: any; transport: any }>();
+  const createSessionServer = () => {
+    const server = new Server(
+      { name: "betterwright", version },
+      { capabilities: { tools: {} }, instructions: BROWSER_TOOL_GUIDANCE },
+    );
+    server.setRequestHandler(ListToolsRequestSchema, handlers.listTools);
+    server.setRequestHandler(CallToolRequestSchema, handlers.callTool);
+    return server;
+  };
+
+  const httpServer = http.createServer(async (req, res) => {
+    try {
+      const requestUrl = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+      if (requestUrl.pathname !== config.endpointPath) {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Not found" }));
+        return;
+      }
+      if (!config.allowRemote && !isAllowedOrigin(req.headers.origin)) {
+        res.writeHead(403, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Forbidden origin" }));
+        return;
+      }
+      const headerSessionId = req.headers["mcp-session-id"];
+      const sessionId = isString(headerSessionId) ? headerSessionId : undefined;
+      if (sessionId && sessions.has(sessionId)) {
+        const existing = sessions.get(sessionId);
+        await existing.transport.handleRequest(req, res);
+        return;
+      }
+      if (sessionId && !sessions.has(sessionId)) {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null }));
+        return;
+      }
+      if (req.method !== "POST") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Missing mcp-session-id header" }, id: null }));
+        return;
+      }
+      const server = createSessionServer();
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => crypto.randomUUID(),
+        onsessioninitialized: (id) => {
+          sessions.set(id, { server, transport });
+        },
+        onsessionclosed: (id) => {
+          sessions.delete(id);
+        },
+      });
+      transport.onclose = () => {
+        if (transport.sessionId) sessions.delete(transport.sessionId);
+      };
+      await server.connect(transport);
+      await transport.handleRequest(req, res);
+    } catch (error) {
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32603, message: error?.message || String(error) }, id: null }));
+      }
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once("error", reject);
+    httpServer.listen(config.port, config.host, () => {
+      httpServer.off("error", reject);
+      resolve();
+    });
+  });
+
+  const address = httpServer.address();
+  const boundPort = isRecord(address) && isNumber(address.port) ? address.port : config.port;
+  const hostDisplay = config.host.includes(":") && !config.host.startsWith("[") ? `[${config.host}]` : config.host;
+  const url = `http://${hostDisplay}:${boundPort}${config.endpointPath}`;
+
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    for (const entry of sessions.values()) {
+      await entry.transport.close().catch(() => {});
+      await entry.server.close().catch(() => {});
+    }
+    sessions.clear();
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    if (ownsBrowser) await browser.close();
+  };
+
+  return { url, host: config.host, port: boundPort, path: config.endpointPath, close };
+}
+
+export async function runMcpServer(env = process.env, options: any = {}) {
+  const transportConfig = mcpTransportFromEnv(env, options);
+  if (transportConfig.transport === "http") {
+    const started = await startMcpHttpServer(env, options);
+    const log = isCallable(options.log) ? options.log : (line: string) => process.stderr.write(`${line}\n`);
+    log(`BetterWright MCP (Streamable HTTP) listening on ${started.url}`);
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        process.off("SIGINT", done);
+        process.off("SIGTERM", done);
+        options.signal?.removeEventListener?.("abort", done);
+        resolve();
+      };
+      if (options.signal?.aborted) { resolve(); return; }
+      process.once("SIGINT", done);
+      process.once("SIGTERM", done);
+      options.signal?.addEventListener?.("abort", done, { once: true });
+    });
+    await started.close();
+    return;
+  }
+
+  const { Server, StdioServerTransport, ListToolsRequestSchema, CallToolRequestSchema } =
+    await loadSdk();
+  const { browser, ownsBrowser, downloadPolicy } = buildMcpBrowser(env, options);
 
   const server = new Server(
     { name: "betterwright", version: require("../../package.json").version },
     { capabilities: { tools: {} }, instructions: BROWSER_TOOL_GUIDANCE },
   );
 
-  const handlers = createMcpHandlers({ browser, downloadPolicy });
+  const handlers = createMcpHandlers({ browser, downloadPolicy, liveView: liveViewFromEnv(env) });
   server.setRequestHandler(ListToolsRequestSchema, handlers.listTools);
   server.setRequestHandler(CallToolRequestSchema, handlers.callTool);
 
@@ -731,7 +917,7 @@ export async function runMcpServer(env = process.env, options: any = {}) {
     try {
       await server.close();
     } finally {
-      await browser.close();
+      if (ownsBrowser) await browser.close();
     }
   }
 }

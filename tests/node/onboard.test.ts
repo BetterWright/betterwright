@@ -34,8 +34,8 @@ const READY_REPORT = {
   worker: "/x/worker.mjs",
   worker_ok: true,
   playwright_core: "/x/playwright-core",
-  playwright_version: "1.61.1",
-  playwright_pinned: "1.61.1",
+  playwright_version: "1.66.1",
+  playwright_pinned: "1.66.1",
   chromium_fork: "/x/fork/chrome",
   chromium_fork_version: "156.0.8078.90",
   chromium_fork_error: null,
@@ -43,7 +43,7 @@ const READY_REPORT = {
   browser_selection_reason: "native-available",
   provider: null,
   provider_error: null,
-  stealth_driver: "1.61.1",
+  stealth_driver: "1.66.1",
   stealth_available: true,
   browser: "chromium-fork",
   ready: true,
@@ -376,7 +376,11 @@ test("the default model follows what is actually configured", () => {
   // an Anthropic-path user is unaffected.
   const none = preferredModelId({ env: {}, auth: noAuth });
   assert.equal(none.configured, false);
-  assert.equal(none.model, "claude-opus-4-8");
+  assert.equal(none.model, "claude-opus-5-6");
+
+  const gemini = preferredModelId({ env: { GEMINI_API_KEY: "gem-test" }, auth: noAuth });
+  assert.equal(gemini.configured, true);
+  assert.equal(gemini.model, "gemini-4-neon");
 
   // Codex sign-in — the sign-in the README recommends first — must resolve to
   // the codex default, not fall through to a claude id that needs an SDK the

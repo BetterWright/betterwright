@@ -6,11 +6,11 @@ import path from "node:path";
 import test from "node:test";
 
 import { modelReadiness, preferredModelId } from "../../dist/src/doctor.js";
-import { decodeLocalPlan, detectAmdGpus, detectLocalHardware, draftDirectory, GIB, localInstallArtifacts, localModel, localPlanId, localQwenReasoning, localRoot, modelDirectory, parseLlamaDevices, parseNvidiaGpus, readLocalPlan, recommendLocalModel, writeLocalJson } from "../../dist/src/local-ai.js";
+import { decodeLocalPlan, detectAmdGpus, detectLocalHardware, draftDirectory, GIB, localArtifactPath, localCatalogSummary, localInstallArtifacts, localModel, localModelRequestProfile, localPlanId, localQwenReasoning, localRoot, modelDirectory, parseLlamaDevices, parseNvidiaGpus, readLocalPlan, recommendLocalModel, writeLocalJson } from "../../dist/src/local-ai.js";
 import { LOCAL_DFLASH2, LOCAL_MODELS } from "../../dist/src/local-ai-catalog.js";
-import { setupLocalAI, verifyLocalModel } from "../../dist/src/local-ai-cli.js";
+import { removeLocalModels, setupLocalAI, useLocalModel, verifyLocalModel } from "../../dist/src/local-ai-cli.js";
 import { LOCAL_ESCHA_REQUIREMENTS } from "../../dist/src/local-ai-escha-lock.js";
-import { checkLocalDisk, downloadLocalArtifact, ESCHA_LIBRARIES_VERSION, GCC_VERSION, hasReadyLocalInstallation, LLAMA_VERSION, LOCAL_PYTHON_VERSION, LOCAL_RUNTIMES, localRuntimeEnvironment, localRuntimeReady, runtimeDirectory, stageLocalRuntime, VLLM_VERSION, verifyLocalArtifact, withLocalLock } from "../../dist/src/local-ai-install.js";
+import { checkLocalDisk, downloadLocalArtifact, ESCHA_LIBRARIES_VERSION, GCC_VERSION, hasReadyLocalInstallation, LLAMA_ROCM_VERSION, LLAMA_VERSION, LOCAL_PYTHON_VERSION, LOCAL_RUNTIMES, llamaRuntimeEnvironment, llamaRuntimeKey, localRuntimeEnvironment, localRuntimeReady, runtimeDirectory, stageLocalRuntime, UV_ARCHIVES, UV_VERSION, VLLM_VERSION, verifyLocalArtifact, withLocalLock } from "../../dist/src/local-ai-install.js";
 import { localProcessInstance, localProcessIsGone } from "../../dist/src/local-ai-process.js";
 import { ensureLocalService, localServerArguments, localServiceStatus, serveLocalAI, stopLocalService, stopLocalServiceIfOwned } from "../../dist/src/local-ai-service.js";
 import { LOCAL_ESCHA_LIBRARIES, LOCAL_GCC_ARTIFACTS } from "../../dist/src/local-ai-toolchain-lock.js";
@@ -25,58 +25,71 @@ function hardware(memory = 64, vram = memory, vendor = "apple", platform = vendo
       vendor, compute, uuid: vendor === "nvidia" ? "GPU-1234-abcd" : "" }] };
 }
 const cases: Array<[string, ReturnType<typeof hardware>, string, string, string]> = [
-  ["5090", hardware(64, 32, "nvidia", "linux", 12), "qwen-27b", "NVFP4", "vllm"],
-  ["Pro 6000 Blackwell", hardware(128, 96, "nvidia", "linux", 12), "qwen-27b", "NVFP4", "vllm"],
-  ["A10G Ampere", hardware(16, 24, "nvidia", "linux", 8.6), "qwen-27b-gsq", "IQ3_S", "llama.cpp"],
-  ["RTX 4090", hardware(64, 24, "nvidia", "linux", 8.9), "qwen-27b-gsq", "IQ3_S", "llama.cpp"],
-  ["RTX 4080 16 GB", hardware(32, 16, "nvidia", "linux", 8.9), "ornith-9b", "Q6_K", "llama.cpp"],
-  ["Radeon 7900 XTX", hardware(64, 24, "amd"), "qwen-27b-gsq", "IQ3_S", "llama.cpp"],
-  ["Windows RTX 4090", hardware(64, 24, "nvidia", "win32", 8.9), "qwen-27b-gsq", "IQ3_S", "llama.cpp"],
-  ["A100 Ampere", hardware(128, 80, "nvidia", "linux", 8), "nex-mini", "Q6_K", "llama.cpp"],
-  ["H100 Hopper", hardware(128, 80, "nvidia", "linux", 9), "qwen-27b", "FP8", "vllm"],
-  ["H200 Hopper", hardware(256, 141, "nvidia", "linux", 9), "qwen-27b", "FP8", "vllm"],
-  ["RTX 6000 Ada", hardware(128, 48, "nvidia", "linux", 8.9), "qwen-27b", "FP8", "vllm"],
-  ["Windows 5090", hardware(64, 32, "nvidia", "win32", 12), "nex-mini", "Q5_K_M", "llama.cpp"],
+  ["5090", hardware(64, 32, "nvidia", "linux", 12), "muse-glimmer-1.5", "UD-Q5_K_XL", "llama.cpp"],
+  ["Pro 6000 Blackwell", hardware(128, 96, "nvidia", "linux", 12), "mistral-5-nano", "UD-Q8_K_XL", "llama.cpp"],
+  ["A10G Ampere", hardware(16, 24, "nvidia", "linux", 8.6), "muse-glimmer-1.5", "UD-Q4_K_XL", "llama.cpp"],
+  ["RTX 4090", hardware(64, 24, "nvidia", "linux", 8.9), "muse-glimmer-1.5", "UD-Q4_K_XL", "llama.cpp"],
+  ["RTX 4080 16 GB", hardware(32, 16, "nvidia", "linux", 8.9), "inkling-2-mini", "IQ3_S", "llama.cpp"],
+  ["Radeon 7900 XTX", hardware(64, 24, "amd"), "muse-glimmer-1.5", "UD-Q4_K_XL", "llama.cpp"],
+  ["Windows RTX 4090", hardware(64, 24, "nvidia", "win32", 8.9), "muse-glimmer-1.5", "UD-Q4_K_XL", "llama.cpp"],
+  ["A100 Ampere", hardware(128, 80, "nvidia", "linux", 8), "mistral-5-nano", "UD-Q4_K_XL", "llama.cpp"],
+  ["H100 Hopper", hardware(128, 80, "nvidia", "linux", 9), "mistral-5-nano", "UD-Q4_K_XL", "llama.cpp"],
+  ["H200 Hopper", hardware(256, 141, "nvidia", "linux", 9), "mistral-5-nano", "UD-Q8_K_XL", "llama.cpp"],
+  ["RTX 6000 Ada", hardware(128, 48, "nvidia", "linux", 8.9), "muse-glimmer-1.5", "UD-Q6_K_XL", "llama.cpp"],
+  ["Windows 5090", hardware(64, 32, "nvidia", "win32", 12), "muse-glimmer-1.5", "UD-Q5_K_XL", "llama.cpp"],
   ["AMD 12 GB", hardware(32, 12, "amd"), "ornith-9b", "Q6_K", "llama.cpp"],
-  ["AMD 16 GB", hardware(32, 16, "amd"), "ornith-9b", "Q6_K", "llama.cpp"],
-  ["AMD 32 GB", hardware(64, 32, "amd"), "nex-mini", "Q5_K_M", "llama.cpp"],
-  ["Intel Arc 16 GB", hardware(32, 16, "intel", "win32"), "ornith-9b", "Q6_K", "llama.cpp"],
+  ["AMD 16 GB", hardware(32, 16, "amd"), "inkling-2-mini", "IQ3_S", "llama.cpp"],
+  ["AMD 32 GB", hardware(64, 32, "amd"), "muse-glimmer-1.5", "UD-Q5_K_XL", "llama.cpp"],
+  ["Intel Arc 16 GB", hardware(32, 16, "intel", "win32"), "inkling-2-mini", "IQ3_S", "llama.cpp"],
   ["Apple 16 GB", hardware(16, 12), "ornith-9b", "Q6_K", "llama.cpp"],
-  ["Apple 64 GB working set", hardware(64, 51.8), "nex-mini", "Q6_K", "llama.cpp"],
-  ["Apple 128 GB", hardware(128, 100), "nex-mini", "Q8_0", "llama.cpp"],
+  ["Apple 24 GB", hardware(24, 18), "inkling-2-mini", "IQ3_S", "llama.cpp"],
+  ["Apple 32 GB", hardware(32, 24), "muse-glimmer-1.5", "UD-Q4_K_XL", "llama.cpp"],
+  ["Apple 64 GB working set", hardware(64, 51.8), "muse-glimmer-1.5", "UD-Q6_K_XL", "llama.cpp"],
+  ["Apple 96 GB", hardware(96, 72), "mistral-5-nano", "UD-Q8_K_XL", "llama.cpp"],
+  ["Apple 128 GB", hardware(128, 100), "mistral-5-nano", "UD-Q8_K_XL", "llama.cpp"],
 ];
 for (const [name, host, id, quant, runtime] of cases) {
   test(`local recommendation: ${name}`, () => {
     const r = recommendLocalModel(host);
     assert.deepEqual([r.model.id, r.model.quant, r.plan.runtime], [id, quant, runtime]);
     assert.ok(r.model.bits >= 3);
-    assert.ok(r.downloadBytes + r.reserveBytes <= (host.platform === "darwin" ? host.memory : host.gpus[0].memory));
+    assert.ok(r.vramBytes + r.reserveBytes <= (host.platform === "darwin" ? host.memory : host.gpus[0].memory));
   });
 }
 test("preferences and reviewed overrides preserve the quant floor", () => {
-  assert.equal(recommendLocalModel(hardware(), { preference: "speed" }).model.quant, "Q4_K_M");
+  assert.equal(recommendLocalModel(hardware(), { preference: "speed" }).model.id, "qwen4-35b");
+  assert.equal(recommendLocalModel(hardware(), { preference: "speed" }).model.quant, "UD-Q4_K_XL");
+  assert.equal(recommendLocalModel(hardware(), { preference: "quality" }).model.id, "muse-glimmer-1.5");
   assert.equal(recommendLocalModel(hardware(), { preference: "quality" }).model.quant, "Q8_0");
   assert.equal(recommendLocalModel(hardware(), { model: "ornith-35b", quant: "q5_k_m" }).model.quant, "Q5_K_M");
-  assert.equal(recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { preference: "speed" }).model.id, "nex-mini");
-  for (const options of [{ quant: "Q2_K" }, { model: "arbitrary/repo" }, { preference: "tiny" }, { model: "qwen-27b" }]) {
+  assert.equal(recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { preference: "speed" }).model.id, "qwen4-35b");
+  assert.equal(recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { preference: "speed" }).model.quant, "UD-Q4_K_XL");
+  assert.equal(recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12), { preference: "speed" }).model.id, "qwen4-35b");
+  for (const options of [{ quant: "Q2_K" }, { model: "arbitrary/repo" }, { preference: "tiny" }, { model: "qwen-27b" }, { context: "8192" }]) {
     assert.throws(() => recommendLocalModel(hardware(), options));
   }
   assert.throws(() => recommendLocalModel(hardware(32, 12, "amd"), { model: "nex-mini" }), /fits/);
 });
 test("acceleration matches published draft heads and reserves separate drafter memory", () => {
-  const large = recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12));
-  const small = recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12));
+  const large = recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12), { model: "qwen-27b" });
+  const small = recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { model: "qwen-27b" });
   assert.equal(large.plan.acceleration, "dflash2"); assert.equal(small.plan.acceleration, "mtp");
   const drafts = LOCAL_DFLASH2.files.reduce((n, f) => n + f.bytes, 0);
   assert.equal(large.downloadBytes - small.downloadBytes, drafts);
   assert.equal(large.reserveBytes, small.reserveBytes + 2 * GIB);
-  assert.equal(recommendLocalModel(hardware()).plan.acceleration, "none");
+  assert.equal(recommendLocalModel(hardware(), { model: "nex-mini" }).plan.acceleration, "none");
   assert.equal(recommendLocalModel(hardware(), { model: "ornith-9b" }).plan.acceleration, "mtp");
   assert.equal(recommendLocalModel(hardware(), { model: "ornith-35b" }).plan.acceleration, "mtp");
-  assert.throws(() => recommendLocalModel(hardware(), { acceleration: "mtp" }), /does not publish MTP/);
+  assert.equal(recommendLocalModel(hardware(), { model: "muse-glimmer-1.5" }).plan.acceleration, "dflash2");
+  assert.equal(recommendLocalModel(hardware(), { model: "qwen4-35b" }).plan.acceleration, "dflash2");
+  assert.equal(recommendLocalModel(hardware(), { model: "qwen4-35b", acceleration: "mtp" }).plan.acceleration, "mtp");
+  assert.equal(recommendLocalModel(hardware(32, 16, "nvidia", "linux", 8.9)).plan.acceleration, "dspark");
+  assert.equal(recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12)).plan.acceleration, "mtp");
+  assert.throws(() => recommendLocalModel(hardware(), { model: "nex-mini", acceleration: "mtp" }), /does not publish MTP/);
   assert.throws(() => recommendLocalModel(hardware(), { model: "ornith-9b", acceleration: "dflash2" }), /DFlash2 needs/);
+  assert.throws(() => recommendLocalModel(hardware(), { model: "ornith-9b", acceleration: "dspark" }), /DSpark needs/);
   assert.throws(() => recommendLocalModel(hardware(), { acceleration: "unreviewed" }), /--acceleration/);
-  const none = recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12), { acceleration: "none" });
+  const none = recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12), { model: "qwen-27b", acceleration: "none" });
   assert.equal(none.plan.acceleration, "none"); assert.notEqual(localPlanId(none.plan), localPlanId(large.plan));
   assert.equal(modelDirectory(none.plan), modelDirectory(large.plan)); // Reuse target weights.
   const files = localInstallArtifacts(large.plan, "/tmp/test-local");
@@ -98,8 +111,8 @@ test("automatic selection evaluates model fit on each GPU before choosing a busy
   host.gpus[0].freeMemory = 4 * GIB;
   host.gpus.push({ ...hardware(64, 16, "nvidia", "linux", 8.9).gpus[0], id: "CUDA1", uuid: "GPU-2345-abcd" });
   const r = recommendLocalModel(host);
-  assert.equal(r.plan.gpu.id, "CUDA1"); assert.equal(r.model.id, "ornith-9b");
-  assert.equal(r.model.quant, "Q6_K");
+  assert.equal(r.plan.gpu.id, "CUDA1"); assert.equal(r.model.id, "inkling-2-mini");
+  assert.equal(r.model.quant, "IQ3_S");
   host.gpus[0].freeMemory = host.gpus[0].memory;
   assert.equal(recommendLocalModel(host).plan.gpu.id, "CUDA0");
 });
@@ -114,17 +127,28 @@ test("hardware parsers recognize real Metal, Vulkan and CUDA output without coun
 test("all catalog downloads are immutable, checksummed and from reviewed publishers", () => {
   for (const model of LOCAL_MODELS) {
     assert.ok(model.bits >= 3 || model.id === "qwen-27b-escha" && model.quant === "Escha-W2"); assert.match(model.revision, /^[a-f0-9]{40}$/);
-    assert.match(model.repository, /^(bartowski|ornith-ai|unsloth|Qwen|ISTA-DASLab|ProCreations)\//);
-    if (model.runtime === "llama.cpp") assert.ok(model.files.some(f => f.name.startsWith("mmproj-")));
+    assert.match(model.repository, /^(bartowski|ornith-ai|unsloth|Qwen|ISTA-DASLab|ProCreations|meta-models)\//);
+    if (model.runtime === "llama.cpp") assert.ok(model.files.some(f => f.role === "mmproj" || f.name.startsWith("mmproj-")));
     for (const file of model.files) {
       assert.match(file.sha256, /^[a-f0-9]{64}$/); assert.ok(file.bytes > 0);
       assert.equal(file.url, `https://huggingface.co/${model.repository}/resolve/${model.revision}/${file.subdirectory ? `${file.subdirectory}/` : ""}${file.name}`);
     }
+    for (const draft of [model.drafts?.mtp, model.drafts?.dflash2, model.drafts?.dspark]) {
+      if (!draft) continue;
+      const repo = draft.repository || model.repository;
+      const rev = draft.revision || model.revision;
+      for (const file of draft.files) {
+        assert.match(file.sha256, /^[a-f0-9]{64}$/); assert.ok(file.bytes > 0);
+        assert.equal(file.url, `https://huggingface.co/${repo}/resolve/${rev}/${file.subdirectory ? `${file.subdirectory}/` : ""}${file.name}`);
+      }
+    }
   }
   for (const key of Object.keys(LOCAL_RUNTIMES)) for (const file of LOCAL_RUNTIMES[key]) {
-    assert.ok(file.url.startsWith("https://github.com/ggml-org/llama.cpp/releases/download/b") || file.url.startsWith("https://ghcr.io/v2/ggml-org/llama.cpp/blobs/sha256:"));
+    assert.ok(file.url.startsWith("https://github.com/ggml-org/llama.cpp/releases/download/b"));
     assert.match(file.sha256, /^[a-f0-9]{64}$/);
   }
+  assert.equal(LLAMA_VERSION, "b13583");
+  assert.equal(LLAMA_ROCM_VERSION, "b13468");
   for (const file of [...LOCAL_GCC_ARTIFACTS, ...LOCAL_ESCHA_LIBRARIES]) {
     assert.match(file.url, /^https:\/\/conda\.anaconda\.org\/conda-forge\/(linux-64|noarch)\//);
     assert.match(file.sha256, /^[a-f0-9]{64}$/); assert.ok(file.bytes > 0);
@@ -141,7 +165,7 @@ test("saved plans round-trip privately and free VRAM does not create a different
   writeLocalJson(path.join(localRoot(home), "selection.json"), plan);
   assert.deepEqual(readLocalPlan(home), plan);
   assert.equal(localPlanId(plan), localPlanId({ ...plan, gpu: { ...plan.gpu, freeMemory: 0 } }));
-  assert.notEqual(localPlanId(plan), localPlanId({ ...plan, quant: "Q4_K_M" }));
+  assert.notEqual(localPlanId(plan), localPlanId({ ...plan, quant: "UD-Q4_K_XL" }));
   assert.throws(() => decodeLocalPlan({ ...plan, gpu: { ...plan.gpu, id: "../../evil" } }), /Invalid/);
   assert.equal(preferredModelId({ env: { BETTERWRIGHT_HOME: home, OPENAI_API_KEY: "fake" }, auth: {} }).model, "local");
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(localRoot(home), "selection.json")).mode & 0o777, 0o600);
@@ -187,7 +211,7 @@ test("setup serializes mutations and only selects a model after the image/tool c
     verify: async () => { events.push("verified"); assert.equal(readLocalPlan(home), null); },
   };
   await setupLocalAI({}, home, quiet, dependencies);
-  assert.equal(events[0], "runtime"); assert.equal(events.at(-1), "verified"); assert.equal(readLocalPlan(home).modelId, "nex-mini");
+  assert.equal(events[0], "runtime"); assert.equal(events.at(-1), "verified"); assert.equal(readLocalPlan(home).modelId, "muse-glimmer-1.5");
   assert.deepEqual(fs.readdirSync(home), ["local-ai"]);
   await assert.rejects(withLocalLock(home, "setup", () => withLocalLock(home, "setup", async () => {})), /already in progress/);
   const previous = fs.readFileSync(path.join(localRoot(home), "selection.json"), "utf8");
@@ -252,11 +276,11 @@ test("runtime arguments keep vision, context and all layers on the selected acce
   for (const flag of ["--mmproj", "--jinja", "--flash-attn", "--device"]) assert.ok(args.includes(flag));
   assert.equal(args[args.indexOf("--host") + 1], "127.0.0.1");
   assert.equal(args[args.indexOf("--gpu-layers") + 1], "999");
-  const cuda = localServerArguments(recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12)).plan, 1234);
+  const cuda = localServerArguments(recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { model: "qwen-27b" }).plan, 1234);
   assert.equal(cuda[cuda.indexOf("--tool-call-parser") + 1], "qwen3_coder");
   assert.ok(cuda.includes("--enforce-eager"));
   assert.equal(JSON.parse(cuda[cuda.indexOf("--speculative-config") + 1]).method, "mtp");
-  const dflash = localServerArguments(recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12)).plan, 1234, "/tmp/local");
+  const dflash = localServerArguments(recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12), { model: "qwen-27b" }).plan, 1234, "/tmp/local");
   assert.deepEqual(JSON.parse(dflash[dflash.indexOf("--speculative-config") + 1]), { method: "dflash", model: draftDirectory("/tmp/local"), num_speculative_tokens: 7 });
   const mtp = localServerArguments(recommendLocalModel(hardware(), { model: "ornith-9b" }).plan, 1234);
   assert.equal(mtp[mtp.indexOf("--spec-type") + 1], "draft-mtp");
@@ -375,31 +399,15 @@ test("Windows retries Vulkan if a CUDA binary starts but cannot enumerate its GP
   const r = await setupLocalAI({}, home, quiet, {
     detect: async () => hardware(64, 16, "nvidia", "win32", 8.9),
     installLlama: async (_platform, backend) => { backends.push(backend); return backend; },
-    probe: async executable => executable === "cuda" ? "Available devices:" : "Vulkan0: NVIDIA test GPU (16384 MiB, 15000 MiB free)",
+    probe: async executable => executable === "cuda" ? "Available devices:" : "Vulkan0: NVIDIA test GPU (16384 MiB, 16100 MiB free)",
     status: async () => ({ running: false }), disk: async () => {}, installRuntime: async () => "vulkan",
     download: async () => "file", connect: async () => ({ model: "local", apiKey: "fake", baseURL: "http://127.0.0.1:1/v1" }), verify: async () => {},
   });
   assert.deepEqual(backends, ["cuda", "vulkan"]); assert.equal(r.plan.gpu.backend, "vulkan");
 });
 
-test("automatic vLLM installation or preflight failure selects verified CUDA GGUF before weights", async () => {
-  for (const failure of ["install", "preflight"]) {
-    const home = makeTempDir("bw-local-vllm-fallback-"), backends: string[] = [], downloads: string[] = [];
-    const result = await setupLocalAI({}, home, quiet, {
-      detect: async () => hardware(128, 96, "nvidia", "linux", 12), status: async () => ({ running: false }), disk: async () => {},
-      installRuntime: async plan => { if (plan.runtime === "vllm" && failure === "install") throw new Error("unsupported runtime"); return "/private/bin/vllm"; },
-      installLlama: async (_platform, backend) => { backends.push(backend); return backend; },
-      probe: async (_executable, args) => { if (args[0] === "-c") throw new Error("unsupported runtime"); return "CUDA0: nvidia test GPU (98304 MiB, 98304 MiB free)"; },
-      download: async artifact => { downloads.push(artifact.name); return "file"; },
-      connect: async () => ({ model: "local", apiKey: "fake", baseURL: "http://127.0.0.1:1/v1" }), verify: async () => {},
-    });
-    assert.deepEqual(backends, ["cuda"]); assert.equal(result.plan.runtime, "llama.cpp"); assert.equal(result.plan.modelId, "nex-mini");
-    assert.ok(downloads.length > 0); assert.ok(downloads.every(name => name.endsWith(".gguf"))); assert.equal(readLocalPlan(home)?.modelId, "nex-mini");
-  }
-});
-
 test("explicit vLLM model, quant and draft choices never silently switch models", async () => {
-  for (const options of [{ model: "qwen-27b" }, { quant: "NVFP4" }, { acceleration: "dflash2" }]) {
+  for (const options of [{ model: "qwen-27b" }, { model: "qwen-27b", quant: "NVFP4" }, { model: "qwen-27b", acceleration: "dflash2" }]) {
     const home = makeTempDir("bw-local-vllm-explicit-");
     let fallback = false, downloaded = false;
     await assert.rejects(setupLocalAI(options, home, quiet, {
@@ -450,8 +458,12 @@ test("an invalid saved local selection cannot silently redirect a task to cloud"
 
 test("the isolated vLLM environment pins Python and every resolved dependency", () => {
   assert.equal(LOCAL_PYTHON_VERSION, "3.12.13");
+  assert.equal(VLLM_VERSION, "0.35.0");
+  assert.equal(UV_VERSION, "0.14.0");
+  assert.ok(UV_ARCHIVES.x64.url.includes("0.14.0"));
+  assert.ok(UV_ARCHIVES.arm64.url.includes("0.14.0"));
   const pins = LOCAL_VLLM_REQUIREMENTS.trim().split("\n");
-  assert.equal(pins.length, 196);
+  assert.equal(pins.length, 200);
   assert.ok(pins.includes(`vllm==${VLLM_VERSION}`));
   for (const pin of pins) assert.match(pin, /^[a-z0-9_.-]+==[a-z0-9.+-]+$/i);
 });
@@ -475,7 +487,7 @@ test("restart verifies file content before launching and only reclaims conclusiv
 
 test("diagnostics reject missing and truncated installation files while preserving local intent", () => {
   const home = makeTempDir("bw-local-damaged-");
-  const plan = { ...recommendLocalModel(hardware()).plan, platform: process.platform, arch: process.arch };
+  const plan = { ...recommendLocalModel(hardware(), { acceleration: "none" }).plan, platform: process.platform, arch: process.arch };
   const model = localModel(plan), original = model.files;
   const env = { BETTERWRIGHT_HOME: home };
   writeLocalJson(path.join(localRoot(home), "selection.json"), plan);
@@ -544,8 +556,12 @@ test("AMD kernel detection pairs accessible PCI nodes with VRAM and ROCm archite
   assert.equal(parseLlamaDevices("ROCm0: AMD Instinct MI300X (196592 MiB, 196054 MiB free)", [...unnamed, { ...unnamed[0], id: "ROCm1" }])[0].gfx, undefined);
   assert.equal(parseLlamaDevices("ROCm0: AMD Instinct MI300X (98304 MiB, 98000 MiB free)", unnamed)[0].gfx, undefined);
   const plan = recommendLocalModel({ platform: "linux", arch: "x64", memory: 256 * GIB, gpus: runtime }).plan;
-  assert.deepEqual(decodeLocalPlan(plan), plan); assert.equal(plan.modelId, "nex-mini");
+  assert.deepEqual(decodeLocalPlan(plan), plan); assert.equal(plan.modelId, "mistral-5-nano");
   assert.throws(() => decodeLocalPlan({ ...plan, gpu: { ...plan.gpu, gfx: "../../invalid" } }), /Invalid/);
+  // Mid-tier ROCm (48 GB) automatically selects Qwen4-35B-A3B and refuses Muse Glimmer 1.5 vision on b13468.
+  const midRocm = { platform: "linux", arch: "x64", memory: 128 * GIB, gpus: [{ ...runtime[0], memory: 48 * GIB, freeMemory: 48 * GIB }] };
+  assert.equal(recommendLocalModel(midRocm).model.id, "qwen4-35b");
+  assert.throws(() => recommendLocalModel(midRocm, { model: "muse-glimmer-1.5" }), /b13583/);
   for (const [target, gfx] of [[90010, "gfx90a"], [90008, "gfx908"], [90500, "gfx950"]]) {
     fs.writeFileSync(path.join(node, "properties"), `gfx_target_version ${target}\nvendor_id 4098\nlocation_id 1280\ndomain 0\n`);
     assert.equal(detectAmdGpus(drm, kfd)[0].gfx, gfx);
@@ -604,19 +620,19 @@ test("startup timeout terminates a suspended supervisor before it can publish ow
 
 test("free VRAM must include the planned workspace without double-counting macOS", async () => {
   const host = hardware(32, 16, "amd"), home = makeTempDir("bw-local-busy-gpu-");
-  host.gpus[0].freeMemory = 10.5 * GIB;
+  host.gpus[0].freeMemory = 14.5 * GIB;
   const candidate = recommendLocalModel(host);
-  assert.ok(candidate.downloadBytes + 2 * GIB < host.gpus[0].freeMemory);
-  assert.ok(candidate.downloadBytes + candidate.acceleratorReserveBytes > host.gpus[0].freeMemory);
+  assert.ok(candidate.vramBytes + 2 * GIB < host.gpus[0].freeMemory);
+  assert.ok(candidate.vramBytes + candidate.acceleratorReserveBytes > host.gpus[0].freeMemory);
   let downloaded = false;
   await assert.rejects(setupLocalAI({}, home, quiet, {
     detect: async () => host, status: async () => ({ running: false }), installLlama: async () => "vulkan",
-    probe: async () => "Vulkan0: amd test GPU (16384 MiB, 10752 MiB free)", download: async () => { downloaded = true; return "file"; },
+    probe: async () => "Vulkan0: amd test GPU (16384 MiB, 14848 MiB free)", download: async () => { downloaded = true; return "file"; },
   }), /not enough free accelerator memory/);
   assert.equal(downloaded, false);
   const apple = recommendLocalModel(hardware(16, 12));
   assert.equal(apple.reserveBytes, 6 * GIB); assert.equal(apple.acceleratorReserveBytes, 2 * GIB);
-  assert.ok(apple.downloadBytes + apple.acceleratorReserveBytes <= 12 * GIB);
+  assert.ok(apple.vramBytes + apple.acceleratorReserveBytes <= 12 * GIB);
 });
 
 test("mixed-case local aliases take the managed setup path", () => {
@@ -697,7 +713,7 @@ test("forced startup cancellation discovers ownership published during the final
 test("27B profiles keep long context and a portable default, with an explicit Escha exception", () => {
   const gpu = hardware(64, 24, "nvidia", "linux", 8.9);
   for (const preference of ["balanced", "quality"]) {
-    const result = recommendLocalModel(gpu, { preference });
+    const result = recommendLocalModel(gpu, { model: "qwen-27b-gsq", preference });
     assert.equal(result.model.id, "qwen-27b-gsq");
     assert.equal(result.plan.context, 65536);
     assert.equal(result.plan.acceleration, "mtp");
@@ -705,7 +721,7 @@ test("27B profiles keep long context and a portable default, with an explicit Es
     assert.ok(args.includes("draft-mtp")); assert.ok(args.includes("q8_0"));
     assert.ok(args.includes("65536"));
   }
-  const escha = recommendLocalModel(gpu, { preference: "speed" });
+  const escha = recommendLocalModel(gpu, { model: "qwen-27b-escha", preference: "speed" });
   assert.equal(escha.model.id, "qwen-27b-escha"); assert.equal(escha.plan.runtime, "escha");
   assert.equal(escha.plan.context, 65536); assert.equal(escha.plan.acceleration, "mtp");
   assert.ok(localServerArguments(escha.plan, 9876).includes("fp8_e4m3"));
@@ -729,13 +745,12 @@ test("Escha requires its measured live footprint plus headroom before any downlo
   for (const memory of [22, 22.5, 23.74]) {
     const host = hardware(64, memory, "nvidia", "linux", 8.6);
     for (const acceleration of ["auto", "none", "mtp"]) {
-      assert.equal(recommendLocalModel(host, { preference: "speed", acceleration }).model.id, "qwen-27b-gsq");
       assert.throws(() => recommendLocalModel(host, { model: "qwen-27b-escha", acceleration }), /23.75 GiB/);
     }
   }
   for (const memory of [23.75, 24 - 64 / 1024, 24]) {
     const host = hardware(64, memory, "nvidia", "linux", 8.9);
-    const recommendation = recommendLocalModel(host, { preference: "speed" });
+    const recommendation = recommendLocalModel(host, { model: "qwen-27b-escha", preference: "speed" });
     assert.equal(recommendation.model.id, "qwen-27b-escha");
     assert.equal(recommendation.downloadBytes + recommendation.acceleratorReserveBytes, 23.75 * GIB);
     assert.deepEqual(decodeLocalPlan(recommendation.plan), recommendation.plan);
@@ -745,7 +760,7 @@ test("Escha requires its measured live footprint plus headroom before any downlo
   busy.gpus[0].freeMemory = 23.74 * GIB;
   let touchedInstaller = false;
   const unexpected = async () => { touchedInstaller = true; throw new Error("must reject before installation"); };
-  await assert.rejects(setupLocalAI({ preference: "speed" }, makeTempDir("bw-local-escha-headroom-"), quiet, {
+  await assert.rejects(setupLocalAI({ model: "qwen-27b-escha", preference: "speed" }, makeTempDir("bw-local-escha-headroom-"), quiet, {
     detect: async () => busy, status: async () => ({ running: false }),
     installRuntime: unexpected, download: unexpected, disk: unexpected,
   }), /not enough free accelerator memory/);
@@ -762,18 +777,16 @@ test("Escha installs its CUDA-12 Torch ABI without shadowing the PyPI dependency
   for (const pin of pins) assert.match(pin, /^([a-z0-9_.-]+==[a-z0-9.+_-]+|[a-z0-9_.-]+ @ https:\/\/[^ ]+#sha256=[a-f0-9]{64})$/i);
 });
 
-test("automatic Escha failure falls back to long-context GSQ before model downloads", async () => {
-  const home = makeTempDir("bw-local-escha-fallback-"), downloads: string[] = [];
-  const result = await setupLocalAI({ preference: "speed", acceleration: "none" }, home, quiet, {
+test("explicit Escha failure does not silently switch models", async () => {
+  const home = makeTempDir("bw-local-escha-explicit-");
+  let downloaded = false;
+  await assert.rejects(setupLocalAI({ model: "qwen-27b-escha", preference: "speed", acceleration: "none" }, home, quiet, {
     detect: async () => hardware(64, 24, "nvidia", "linux", 8.9), status: async () => ({ running: false }), disk: async () => {},
-    installRuntime: async plan => { if (plan.runtime === "escha") throw new Error("unsupported runtime"); return "cuda"; },
-    installLlama: async () => "cuda", probe: async () => "CUDA0: nvidia test GPU (24576 MiB, 24576 MiB free)",
-    download: async artifact => { downloads.push(artifact.name); return "file"; },
-    connect: async () => ({ model: "local", apiKey: "fake", baseURL: "http://127.0.0.1:1/v1" }), verify: async () => {},
-  });
-  assert.equal(result.plan.modelId, "qwen-27b-gsq"); assert.equal(result.plan.context, 65536);
-  assert.ok(downloads.length > 0); assert.ok(downloads.every(name => name.endsWith(".gguf")));
-  assert.equal(readLocalPlan(home)?.modelId, "qwen-27b-gsq");
+    installRuntime: async () => { throw new Error("unsupported runtime"); },
+    download: async () => { downloaded = true; return "file"; },
+  }), /unsupported runtime/);
+  assert.equal(downloaded, false);
+  assert.equal(readLocalPlan(home), null);
 });
 
 test("Escha disk checks reserve repair for missing, broken, or stale native dependencies", { skip: process.platform === "win32" }, async t => {
@@ -877,4 +890,250 @@ test("managed compact Qwen retains reasoning through the actual harness tool loo
   `;
   const result = spawnSync(process.execPath, ["--eval", source], { encoding: "utf8", timeout: 30_000 });
   assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test("late-2026 models wire split shards, lazy engrams, sidecar drafts, and 128K context", () => {
+  // Mistral 5 Nano on 96 GB GPU: split UD-Q8_K_XL shards + BF16 mmproj + Q8_0 MTP sidecar + 128K context.
+  const mistral = recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12));
+  assert.equal(mistral.model.id, "mistral-5-nano");
+  assert.equal(mistral.model.quant, "UD-Q8_K_XL");
+  assert.equal(mistral.plan.context, 131072);
+  assert.equal(mistral.plan.acceleration, "mtp");
+  const mistralArgs = localServerArguments(mistral.plan, 9876, "/tmp/local");
+  assert.ok(mistralArgs[mistralArgs.indexOf("--model") + 1].endsWith(path.join("UD-Q8_K_XL", "NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf")));
+  assert.equal(mistralArgs[mistralArgs.indexOf("--spec-type") + 1], "draft-mtp");
+  assert.ok(mistralArgs[mistralArgs.indexOf("--spec-draft-model") + 1].endsWith("mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"));
+  assert.equal(localInstallArtifacts(mistral.plan, "/tmp/local").length, 4); // 2 weight shards + mmproj + MTP sidecar
+  const mistralNoMtp = recommendLocalModel(hardware(128, 96, "nvidia", "linux", 12), { acceleration: "none" });
+  assert.equal(localInstallArtifacts(mistralNoMtp.plan, "/tmp/local").length, 3); // no sidecar downloaded
+
+  // Qwen4-35B-A3B on 32 GB GPU with speed preference: lazy-mapped engram off VRAM + 0.40 GiB DFlash2 sidecar.
+  const qwen4 = recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { preference: "speed" });
+  assert.equal(qwen4.model.id, "qwen4-35b");
+  assert.equal(qwen4.model.quant, "UD-Q4_K_XL");
+  assert.equal(qwen4.plan.acceleration, "dflash2");
+  assert.ok(qwen4.vramBytes < qwen4.downloadBytes); // engram shard excluded from VRAM budget
+  assert.ok(qwen4.vramBytes + qwen4.acceleratorReserveBytes <= 32 * GIB);
+  const qwen4Args = localServerArguments(qwen4.plan, 9876, "/tmp/local");
+  assert.equal(qwen4Args[qwen4Args.indexOf("--load-mode") + 1], "mmap");
+  assert.equal(qwen4Args[qwen4Args.indexOf("--lazy-mode") + 1], "on");
+  assert.equal(qwen4Args[qwen4Args.indexOf("--override-tensor") + 1], "per_layer_token_embd=CPU");
+  assert.equal(qwen4Args[qwen4Args.indexOf("--spec-type") + 1], "draft-dflash2");
+  assert.equal(qwen4Args[qwen4Args.indexOf("--spec-draft-n-max") + 1], "7");
+  assert.ok(qwen4Args[qwen4Args.indexOf("--spec-draft-model") + 1].endsWith(path.join("MTP", "dflash-Qwen4-35B-A3B-Q8_0.gguf")));
+  // Explicit MTP uses built-in MTP head with no extra draft download.
+  const qwen4Mtp = recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { model: "qwen4-35b", acceleration: "mtp" });
+  const qwen4MtpArgs = localServerArguments(qwen4Mtp.plan, 9876, "/tmp/local");
+  assert.equal(qwen4MtpArgs[qwen4MtpArgs.indexOf("--spec-type") + 1], "draft-mtp");
+  assert.ok(!qwen4MtpArgs.includes("--spec-draft-model"));
+
+  // Muse Glimmer 1.5 30B on 24 GB GPU: QAT INT4 + Q8_0 mmproj + DFlash2 (block 16 -> n_max 15) + 64K context.
+  const glimmer = recommendLocalModel(hardware(64, 24, "nvidia", "linux", 8.9));
+  assert.equal(glimmer.model.id, "muse-glimmer-1.5");
+  assert.equal(glimmer.plan.context, 65536);
+  assert.equal(glimmer.plan.acceleration, "dflash2");
+  const glimmerArgs = localServerArguments(glimmer.plan, 9876, "/tmp/local");
+  assert.equal(glimmerArgs[glimmerArgs.indexOf("--spec-type") + 1], "draft-dflash2");
+  assert.equal(glimmerArgs[glimmerArgs.indexOf("--spec-draft-n-max") + 1], "15");
+  assert.ok(glimmerArgs[glimmerArgs.indexOf("--spec-draft-model") + 1].endsWith("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"));
+
+  // Inkling 2 Mini on 16 GB GPU: GSQ-RCO IQ3_S + BF16 mmproj + DSpark drafter.
+  const inkling = recommendLocalModel(hardware(32, 16, "nvidia", "linux", 8.9));
+  assert.equal(inkling.model.id, "inkling-2-mini");
+  assert.equal(inkling.plan.acceleration, "dspark");
+  const inklingArgs = localServerArguments(inkling.plan, 9876, "/tmp/local");
+  assert.equal(inklingArgs[inklingArgs.indexOf("--spec-type") + 1], "draft-dspark");
+  assert.equal(inklingArgs[inklingArgs.indexOf("--spec-draft-n-max") + 1], "3");
+  assert.ok(inklingArgs[inklingArgs.indexOf("--spec-draft-model") + 1].endsWith("dspark-Inkling-2-Mini-Q8_0.gguf"));
+
+  // Explicit --context override works up to each model's cap and rejects oversized caps.
+  assert.equal(recommendLocalModel(hardware(64, 24, "nvidia", "linux", 8.9), { context: 131072 }).plan.context, 131072);
+  assert.throws(() => recommendLocalModel(hardware(64, 24, "nvidia", "linux", 8.9), { model: "ornith-9b", context: 131072 }), /65,536/);
+  assert.throws(() => localArtifactPath(mistral.plan, { name: "ok.gguf", bytes: 1, sha256: "0".repeat(64), url: "https://example.com/a", subdirectory: "../escape" }), /subdirectory/);
+});
+
+test("model-aware request profiles match each model's Jinja chat template vocabulary", async () => {
+  // Mistral 5 Nano strictly accepts low | high | max.
+  assert.deepEqual(localModelRequestProfile("mistral-5-nano", "none").bodyExtra.chat_template_kwargs, { reasoning_effort: "low" });
+  assert.deepEqual(localModelRequestProfile("mistral-5-nano", "medium").bodyExtra.chat_template_kwargs, { reasoning_effort: "high" });
+  assert.deepEqual(localModelRequestProfile("mistral-5-nano", "xhigh").bodyExtra.chat_template_kwargs, { reasoning_effort: "max" });
+  // Qwen4-35B-A3B strictly accepts off | low | high | xhigh with preserve_thinking: true and no conflicting enable_thinking.
+  assert.deepEqual(localModelRequestProfile("qwen4-35b", "none").bodyExtra.chat_template_kwargs, { reasoning_effort: "off", preserve_thinking: true });
+  assert.deepEqual(localModelRequestProfile("qwen4-35b", "medium").bodyExtra.chat_template_kwargs, { reasoning_effort: "high", preserve_thinking: true });
+  assert.deepEqual(localModelRequestProfile("qwen4-35b", "max").bodyExtra.chat_template_kwargs, { reasoning_effort: "xhigh", preserve_thinking: true });
+  // Muse Glimmer 1.5 strictly accepts low | medium | high | xhigh.
+  assert.deepEqual(localModelRequestProfile("muse-glimmer-1.5", "none").bodyExtra.chat_template_kwargs, { reasoning_effort: "low" });
+  assert.deepEqual(localModelRequestProfile("muse-glimmer-1.5", "max").bodyExtra.chat_template_kwargs, { reasoning_effort: "xhigh" });
+  // Inkling 2 Mini accepts none..max directly.
+  assert.deepEqual(localModelRequestProfile("inkling-2-mini", "none").bodyExtra.chat_template_kwargs, { reasoning_effort: "none" });
+  assert.deepEqual(localModelRequestProfile("inkling-2-mini", "xhigh").bodyExtra.chat_template_kwargs, { reasoning_effort: "xhigh" });
+  assert.throws(() => localModelRequestProfile("mistral-5-nano", "invalid"), /reasoning effort/);
+
+  // verifyLocalModel sends template-safe probe payloads for each new model.
+  for (const [modelId, expectedEffort] of [["mistral-5-nano", "low"], ["qwen4-35b", "off"], ["muse-glimmer-1.5", "low"], ["inkling-2-mini", "none"]] as const) {
+    await verifyLocalModel({ model: "betterwright-local", modelId, apiKey: "k", baseURL: "http://127.0.0.1:1/v1" }, async (_url, init) => {
+      const req = JSON.parse(String(init?.body));
+      assert.equal(req.chat_template_kwargs.reasoning_effort, expectedEffort);
+      assert.equal(req.chat_template_kwargs.enable_thinking, undefined);
+      return Response.json({ choices: [{ message: { tool_calls: [{ function: { name: "betterwright_probe", arguments: JSON.stringify({ color: "red", marker: "local-setup-check" }) } }] } }] });
+    });
+  }
+});
+
+test("new reasoning models preserve reasoning_content across multi-turn harness tool calls", () => {
+  const source = `
+    import assert from 'node:assert/strict';
+    import {mock} from 'bun:test';
+    let modelId = 'mistral-5-nano';
+    mock.module(${JSON.stringify(path.resolve("dist/src/local-ai-service.js"))}, () => ({
+      configuredLocalConnection: async () => ({plan: {modelId, preference: 'balanced'},
+        connection: {model: 'betterwright-local', modelId, baseURL: 'http://127.0.0.1:9876/v1', apiKey: 'fixture'}})
+    }));
+    const {resolveModelSelection, runAgentTask} = await import(${JSON.stringify(path.resolve("dist/src/agent.js"))});
+    for (const [id, expectedEffort] of [['mistral-5-nano', 'max'], ['qwen4-35b', 'xhigh'], ['muse-glimmer-1.5', 'xhigh'], ['inkling-2-mini', 'max']]) {
+      modelId = id;
+      let requests = 0;
+      const model = await resolveModelSelection('local', {effort: 'max', fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        assert.equal(body.chat_template_kwargs.reasoning_effort, expectedEffort);
+        if (++requests === 1) return Response.json({choices: [{message: {content: null,
+          reasoning_content: 'Thought for ' + id, tool_calls: [{id: 'call-1', type: 'function',
+            function: {name: 'browser', arguments: JSON.stringify({code: 'return page.title()'})}}]}, finish_reason: 'tool_calls'}]});
+        const previous = body.messages.find(m => m.role === 'assistant');
+        assert.equal(previous.reasoning_content, 'Thought for ' + id);
+        return Response.json({choices: [{message: {content: 'Title ' + id}, finish_reason: 'stop'}]});
+      }});
+      const browser = {vault: null, async run() {return {ok: true, result: 'Title ' + id, artifacts: []};}, async close() {}};
+      const result = await runAgentTask({model, browser, task: 'Read title', liveView: false});
+      assert.equal(result.ok, true);
+      assert.equal(result.answer, 'Title ' + id);
+      assert.equal(requests, 2);
+    }
+  `;
+  const result = spawnSync(process.execPath, ["--eval", source], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test("Linux ARM64 hosts, Muse Glimmer 1.5 NVFP4 (vLLM), MoE offload, and KV cache flags work end-to-end", () => {
+  // Linux ARM64 (DGX Spark / GB10) selects CUDA 13.5 ARM64 runtime and skips x64 conda libs.
+  const arm64Hw = {
+    platform: "linux",
+    arch: "arm64",
+    memory: 128 * GIB,
+    gpus: [{ id: "CUDA0", name: "NVIDIA GB10", memory: 128 * GIB, freeMemory: 128 * GIB, backend: "cuda" as const, vendor: "nvidia" as const, compute: 12.1, uuid: "GPU-gb10-arm64" }],
+  };
+  const armRec = recommendLocalModel(arm64Hw);
+  assert.equal(armRec.model.id, "mistral-5-nano");
+  assert.equal(llamaRuntimeKey("linux", "cuda", "arm64"), "linuxCudaArm64");
+  assert.equal(llamaRuntimeKey("linux", "vulkan", "arm64"), "linuxArm64");
+  assert.throws(() => llamaRuntimeKey("linux", "rocm", "arm64"), /ARM64/);
+  const armEnv = llamaRuntimeEnvironment("linux", "/tmp/bw-arm", "cuda", "", "arm64");
+  assert.ok(armEnv.LD_LIBRARY_PATH?.includes("cudart-llama-b13583-bin-ubuntu-cuda-13.5-arm64"));
+  assert.ok(!armEnv.LD_LIBRARY_PATH?.includes("linux-libraries-2"));
+
+  // Muse Glimmer 1.5 NVFP4 on vLLM 0.35.0 uses muse_glimmer parsers and DFlash2 NVFP4 assistant.
+  const nvfp4 = recommendLocalModel(hardware(64, 32, "nvidia", "linux", 12), { model: "muse-glimmer-1.5-nvfp4" });
+  assert.equal(nvfp4.plan.runtime, "vllm");
+  assert.equal(nvfp4.plan.acceleration, "dflash2");
+  const nvfp4Args = localServerArguments(nvfp4.plan, 9001, "/tmp/local");
+  assert.equal(nvfp4Args[nvfp4Args.indexOf("--reasoning-parser") + 1], "muse_glimmer");
+  assert.equal(nvfp4Args[nvfp4Args.indexOf("--tool-call-parser") + 1], "muse_glimmer");
+  const spec = JSON.parse(nvfp4Args[nvfp4Args.indexOf("--speculative-config") + 1]);
+  assert.equal(spec.method, "dflash");
+  assert.ok(spec.model.endsWith("dflash2-assistant"));
+  assert.throws(() => recommendLocalModel(hardware(64, 32, "nvidia", "linux", 8.9), { model: "muse-glimmer-1.5-nvfp4" }), /Blackwell/);
+
+  // KV prefix caching is enabled for llama.cpp profiles and omitted for vLLM.
+  const llamaProfile = localModelRequestProfile("muse-glimmer-1.5", "medium", "balanced", "llama.cpp");
+  assert.equal(llamaProfile.bodyExtra.cache_prompt, true);
+  assert.equal(llamaProfile.bodyExtra.id_slot, 0);
+  const vllmProfile = localModelRequestProfile("muse-glimmer-1.5-nvfp4", "medium", "balanced", "vllm");
+  assert.equal(vllmProfile.bodyExtra.cache_prompt, undefined);
+  assert.equal(vllmProfile.bodyExtra.id_slot, undefined);
+
+  // --moe-offload unlocks Mistral 5 Nano on 24 GB GPU + 64 GB+ host RAM with --moe-cache-fit.
+  const offload = recommendLocalModel(hardware(96, 24, "nvidia", "linux", 8.9), { model: "mistral-5-nano", moeOffload: true });
+  assert.equal(offload.plan.moeOffload, true);
+  assert.ok(localServerArguments(offload.plan, 9002, "/tmp/local").includes("--moe-cache-fit"));
+  assert.equal(decodeLocalPlan(offload.plan).moeOffload, true);
+  assert.throws(() => recommendLocalModel(hardware(32, 24, "nvidia", "linux", 8.9), { model: "mistral-5-nano", moeOffload: true }), /64 GiB/);
+  assert.throws(() => recommendLocalModel(hardware(96, 24, "nvidia", "linux", 8.9), { model: "muse-glimmer-1.5", moeOffload: true }), /MoE models/);
+});
+
+test("useLocalModel switches offline between verified models and removeLocalModels reclaims disk space", async () => {
+  const home = makeTempDir("bw-local-lifecycle-");
+  const hw = { ...hardware(64, 24, "nvidia", process.platform === "darwin" ? "darwin" : "linux", 8.9), platform: process.platform, arch: process.arch };
+  if (process.platform === "darwin") {
+    hw.gpus[0] = { id: "MTL0", name: "Apple M4", memory: 64 * GIB, freeMemory: 64 * GIB, backend: "metal", vendor: "apple", compute: 0, uuid: "" };
+  }
+  const planA = recommendLocalModel(hw, { model: "ornith-9b", acceleration: "none" }).plan;
+  const planB = recommendLocalModel(hw, { model: "inkling-2-mini", acceleration: "none" }).plan;
+  const modelA = localModel(planA), modelB = localModel(planB);
+  const origA = modelA.files, origB = modelB.files;
+  try {
+    modelA.files = [artifact];
+    modelB.files = [artifact];
+    const rtDir = runtimeDirectory(planA, home);
+    fs.mkdirSync(rtDir, { recursive: true });
+    fs.writeFileSync(path.join(rtDir, process.platform === "win32" ? "llama-server.exe" : "llama-server"), "fixture");
+    fs.writeFileSync(path.join(rtDir, ".ready"), LLAMA_VERSION);
+    for (const plan of [planA, planB]) {
+      const dir = modelDirectory(plan, home);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, artifact.name), bytes);
+    }
+    writeLocalJson(path.join(localRoot(home), "selection.json"), planA);
+
+    // Offline switch to planB succeeds with zero downloads and updates selection.json.
+    const switched = await useLocalModel({ model: "inkling-2-mini", acceleration: "none" }, home, {
+      detect: async () => hw,
+      status: async () => ({ running: false, ready: false }),
+    });
+    assert.equal(switched.plan.modelId, "inkling-2-mini");
+    assert.equal(readLocalPlan(home)?.modelId, "inkling-2-mini");
+
+    // Refuses to switch when a different model is currently running.
+    await assert.rejects(useLocalModel({ model: "ornith-9b", acceleration: "none" }, home, {
+      detect: async () => hw,
+      status: async () => ({ running: true, ready: true, planId: localPlanId(planB) }),
+    }), /local stop/);
+
+    // removeLocalModels --unused removes ornith-9b while retaining active inkling-2-mini.
+    const unused = await removeLocalModels({ unused: true }, home, { status: async () => ({ running: false, ready: false }) });
+    assert.ok(unused.removed.some(item => item.startsWith("ornith-9b/")));
+    assert.ok(unused.reclaimedBytes >= bytes.length);
+    assert.ok(fs.existsSync(modelDirectory(planB, home)));
+    assert.ok(!fs.existsSync(modelDirectory(planA, home)));
+
+    // Refuses to remove the currently running active model.
+    await assert.rejects(removeLocalModels({ model: "inkling-2-mini" }, home, {
+      status: async () => ({ running: true, ready: true, planId: localPlanId(planB) }),
+    }), /currently running/);
+
+    // Removing the active model when stopped clears selection.json.
+    const removedActive = await removeLocalModels({ model: "inkling-2-mini" }, home, { status: async () => ({ running: false, ready: false }) });
+    assert.deepEqual(removedActive.removed, ["inkling-2-mini"]);
+    assert.equal(removedActive.clearedSelection, true);
+    assert.equal(readLocalPlan(home), null);
+  } finally {
+    modelA.files = origA;
+    modelB.files = origB;
+  }
+});
+
+test("local models catalog summary and CLI report hardware fit cleanly", () => {
+  const summary = localCatalogSummary(hardware(128, 96, "nvidia", "linux", 12));
+  const ids = summary.map(entry => entry.id);
+  for (const id of ["mistral-5-nano", "muse-glimmer-1.5", "qwen4-35b", "inkling-2-mini", "ornith-9b"]) {
+    assert.ok(ids.includes(id), `missing ${id}`);
+  }
+  assert.equal(summary.find(entry => entry.recommended)?.id, "mistral-5-nano");
+  const qwen4 = summary.find(entry => entry.id === "qwen4-35b");
+  assert.ok(qwen4?.fits && qwen4.vramGiB && qwen4.downloadGiB && qwen4.downloadGiB > qwen4.vramGiB);
+
+  const home = makeTempDir("bw-local-models-cli-");
+  const cli = spawnSync(process.execPath, ["dist/bin/betterwright.js", "local", "models", "--json"], { encoding: "utf8", env: { ...process.env, BETTERWRIGHT_HOME: home } });
+  assert.equal(cli.status, 0, cli.stderr);
+  const parsed = JSON.parse(cli.stdout);
+  assert.ok(Array.isArray(parsed.models) && parsed.models.some((m: { id: string }) => m.id === "mistral-5-nano"));
 });

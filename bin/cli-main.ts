@@ -2212,10 +2212,10 @@ async function cmdAuth(rest) {
     );
     const model =
       result.provider === "codex"
-        ? process.env.BETTERWRIGHT_CODEX_MODEL || "gpt-5.6-sol"
+        ? process.env.BETTERWRIGHT_CODEX_MODEL || "gpt-6.2-sol"
         : process.env.BETTERWRIGHT_GROK_MODEL ||
           process.env.XAI_MODEL ||
-          "grok-4.3";
+          "grok-4.7";
     console.log(`Run a task with: betterwright exec "<task>" --model ${model}`);
     return 0;
   } catch (error) {
@@ -2431,10 +2431,30 @@ export async function runCli() {
         return ok ? 0 : 1;
       }
       const { runMcpServer } = await import("../src/mcp-server.js");
-      await runMcpServer({
-        ...process.env,
-        BETTERWRIGHT_AD_BLOCK: (browserOptionsFromFlags(flags).adBlock ?? true) ? "1" : "0",
-      });
+      const httpFlag = rest.some((token) => token === "--http" || token.startsWith("--http="));
+      const httpRaw = flagValue(rest, "--http");
+      const host = flagValue(rest, "--host");
+      const allowRemote = rest.includes("--allow-remote");
+      let port: number | undefined;
+      if (httpFlag && httpRaw && !httpRaw.startsWith("-")) {
+        port = Number(httpRaw);
+        if (!Number.isInteger(port) || port < 0 || port > 65535) {
+          console.error(`Invalid --http port "${httpRaw}". Use an integer between 0 and 65535.`);
+          return 1;
+        }
+      }
+      await runMcpServer(
+        {
+          ...process.env,
+          BETTERWRIGHT_AD_BLOCK: (browserOptionsFromFlags(flags).adBlock ?? true) ? "1" : "0",
+        },
+        {
+          transport: httpFlag ? "http" : undefined,
+          port,
+          host: host || undefined,
+          allowRemote: allowRemote || undefined,
+        },
+      );
       return 0;
     }
     default:

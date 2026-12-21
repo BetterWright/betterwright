@@ -7,12 +7,19 @@ import { LOCAL_DFLASH2, LOCAL_MODELS, type LocalArtifact } from "../dist/src/loc
 import { isString, untrustedField } from "../dist/src/untrusted-value.js";
 
 const groups = new Map<string, { repository: string; revision: string; files: Map<string, LocalArtifact> }>();
-for (const model of [...LOCAL_MODELS, LOCAL_DFLASH2]) {
-  const key = `${model.repository}@${model.revision}`;
+const register = (repository: string, revision: string, files: LocalArtifact[]) => {
+  const key = `${repository}@${revision}`;
   let group = groups.get(key);
-  if (!group) { group = { repository: model.repository, revision: model.revision, files: new Map() }; groups.set(key, group); }
-  for (const artifact of model.files) group.files.set(`${artifact.subdirectory ? `${artifact.subdirectory}/` : ""}${artifact.name}`, artifact);
+  if (!group) { group = { repository, revision, files: new Map() }; groups.set(key, group); }
+  for (const artifact of files) group.files.set(`${artifact.subdirectory ? `${artifact.subdirectory}/` : ""}${artifact.name}`, artifact);
+};
+for (const model of LOCAL_MODELS) {
+  register(model.repository, model.revision, model.files);
+  for (const draft of [model.drafts?.mtp, model.drafts?.dflash2, model.drafts?.dspark]) {
+    if (draft) register(draft.repository || model.repository, draft.revision || model.revision, draft.files);
+  }
 }
+register(LOCAL_DFLASH2.repository, LOCAL_DFLASH2.revision, LOCAL_DFLASH2.files);
 let count = 0;
 for (const [key, group] of groups) {
   const response = await fetch(`https://huggingface.co/api/models/${group.repository}/revision/${group.revision}?blobs=true`, { signal: AbortSignal.timeout(30_000) });

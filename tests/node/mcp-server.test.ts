@@ -12,7 +12,9 @@ import {
   LOGIN_INPUT_SCHEMA,
   liveViewFromEnv,
   loginOptionsFromArgs,
+  mcpTransportFromEnv,
   policyFromEnv,
+  startMcpHttpServer,
   timeoutFromEnv,
 } from "../../dist/src/mcp-server.js";
 import { makeTempDir } from "./helpers/temp-dir.js";
@@ -1104,4 +1106,107 @@ test("MCP observation keeps write gates and navigates before explicit discovery"
   assert.match(calls[1], /"allowWrites":false/);
   assert.match(calls[1], /"allowIrreversible":false/);
   assert.match(calls[1], /"allowPasswordFill":false/);
+});
+
+test("mcpTransportFromEnv defaults to stdio and protects non-loopback HTTP binds", () => {
+  assert.equal(mcpTransportFromEnv({}).transport, "stdio");
+  const httpDefault = mcpTransportFromEnv({}, { transport: "http" });
+  assert.equal(httpDefault.host, "127.0.0.1");
+  assert.equal(httpDefault.port, 3333);
+  assert.equal(httpDefault.endpointPath, "/mcp");
+  assert.throws(
+    () => mcpTransportFromEnv({}, { transport: "http", host: "0.0.0.0" }),
+    /non-loopback host/,
+  );
+  assert.equal(
+    mcpTransportFromEnv({}, { transport: "http", host: "0.0.0.0", allowRemote: true }).host,
+    "0.0.0.0",
+  );
+});
+
+test("MCP Streamable HTTP server handles initialize, tools/list, tools/call, and origin protection", async () => {
+  const browser = {
+    vault: false,
+    async run(code) {
+      return { ok: true, result: `ran:${code}`, artifacts: [] };
+    },
+    async close() {},
+  };
+  const server = await startMcpHttpServer(
+    { BETTERWRIGHT_DOWNLOAD_POLICY: "deny" },
+    { port: 0, browser },
+  );
+  try {
+    // Reject cross-origin requests from remote pages (DNS rebinding / CSRF guard).
+    const forbidden = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+    });
+    assert.equal(forbidden.status, 403);
+
+    // Initialize an MCP session over Streamable HTTP.
+    const initRes = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "test-client", version: "1.0.0" },
+        },
+      }),
+    });
+    assert.equal(initRes.status, 200);
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId, "Streamable HTTP initialize must return mcp-session-id");
+    const initBody = await initRes.text();
+    assert.match(initBody, /"betterwright"/);
+
+    // List tools using the returned session id.
+    const listRes = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-session-id": sessionId,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.text();
+    assert.match(listBody, /"browser"/);
+    assert.match(listBody, /"browser_batch"/);
+
+    // Execute a browser tool call over Streamable HTTP.
+    const callRes = await fetch(server.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-session-id": sessionId,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "browser", arguments: { code: "return 42" } },
+      }),
+    });
+    assert.equal(callRes.status, 200);
+    const callBody = await callRes.text();
+    assert.match(callBody, /ran:return 42/);
+  } finally {
+    await server.close();
+  }
 });

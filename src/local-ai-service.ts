@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { mkdirPrivate } from "./fs-private.js";
 import { defaultHome } from "./home.js";
-import { decodeLocalPlan, draftDirectory, GIB, type LocalPlan, localInstallArtifacts, localModel, localPlanId, localRoot, modelDirectory, readLocalPlan, writeLocalJson } from "./local-ai.js";
+import { decodeLocalPlan, draftDirectory, GIB, type LocalPlan, localArtifactPath, localInstallArtifacts, localModel, localModelDraft, localPlanId, localRoot, modelDirectory, readLocalPlan, writeLocalJson } from "./local-ai.js";
 import { localRuntimeEnvironment, localRuntimeExecutable, verifyLocalArtifact, withLocalLock } from "./local-ai-install.js";
 import { localProcessInstance, localProcessIsGone } from "./local-ai-process.js";
 import { isNumber, isString, type UntrustedValue, untrustedField } from "./untrusted-value.js";
@@ -26,7 +26,7 @@ interface LocalService {
   supervisorInstance?: string;
   childInstance?: string;
 }
-export interface LocalConnection { baseURL: string; apiKey: string; model: string; started?: boolean; }
+export interface LocalConnection { baseURL: string; apiKey: string; model: string; modelId?: string; started?: boolean; }
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 function serviceFile(home: string) { return path.join(localRoot(home), "service.json"); }
 function readService(home: string): LocalService | null {
@@ -126,25 +126,46 @@ export function localServerArguments(plan: LocalPlan, port: number, home = defau
       ...(plan.acceleration === "mtp" ? ["--mtp"] : [])];
   }
   if (plan.runtime === "vllm") {
-    const speculative = plan.acceleration === "dflash2" ? { method: "dflash", model: draftDirectory(home), num_speculative_tokens: 7 } :
+    const isMuse = plan.modelId === "muse-glimmer-1.5-nvfp4";
+    const draftPath = isMuse ? path.join(directory, "dflash2-assistant") : draftDirectory(home);
+    const speculative = plan.acceleration === "dflash2" ? { method: "dflash", model: draftPath, num_speculative_tokens: 7 } :
       plan.acceleration === "mtp" ? { method: "mtp", num_speculative_tokens: 3 } : null;
+    const reasoningParser = isMuse ? "muse_glimmer" : "qwen3";
+    const toolCallParser = isMuse ? "muse_glimmer" : "qwen3_coder";
     return ["serve", directory, "--host", "127.0.0.1", "--port", String(port), "--served-model-name", LOCAL_MODEL_ALIAS,
       "--max-model-len", String(plan.context), "--max-num-seqs", "1", "--gpu-memory-utilization", "0.85",
-      "--kv-cache-dtype", "fp8_e4m3", "--reasoning-parser", "qwen3", "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
+      "--kv-cache-dtype", "fp8_e4m3", "--reasoning-parser", reasoningParser, "--enable-auto-tool-choice", "--tool-call-parser", toolCallParser,
       "--enable-chunked-prefill", "--max-num-batched-tokens", "2048", "--disable-uvicorn-access-log",
       ...(plan.gpu.memory < 40 * GIB ? ["--enforce-eager"] : []),
       ...(speculative ? ["--speculative-config", JSON.stringify(speculative)] : [])];
   }
-  const weights = model.files.find(f => !f.name.startsWith("mmproj-"));
-  const vision = model.files.find(f => f.name.startsWith("mmproj-"));
+  const weights = model.files.find(f => f.role === "weights") || model.files.find(f => f.role !== "mmproj" && f.role !== "engram" && !f.name.startsWith("mmproj-"));
+  const vision = model.files.find(f => f.role === "mmproj") || model.files.find(f => f.name.startsWith("mmproj-"));
   if (!weights || !vision) throw new Error("The local model is missing its pinned vision projector.");
-  return ["--model", path.join(directory, weights.name), "--mmproj", path.join(directory, vision.name),
+  const hasEngram = model.files.some(f => f.role === "engram");
+  const draft = localModelDraft(model, plan.acceleration);
+  const speculativeArgs = plan.acceleration === "none" ? [] : draft
+    ? ["--spec-type", draft.specType, "--spec-draft-model", localArtifactPath(plan, draft.files[0], home),
+      "--spec-draft-n-max", String(draft.draftMax), "--spec-draft-device", plan.gpu.id, "--spec-draft-ngl", "999"]
+    : plan.acceleration === "mtp"
+      ? ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--spec-draft-device", plan.gpu.id, "--spec-draft-ngl", "999"]
+      : [];
+  const defaultTemplateKwargs = plan.modelId === "mistral-5-nano" ? { reasoning_effort: "high" }
+    : plan.modelId === "qwen4-35b" ? { reasoning_effort: "off", preserve_thinking: true }
+    : plan.modelId === "muse-glimmer-1.5" ? { reasoning_effort: "medium" }
+    : plan.modelId === "inkling-2-mini" ? { reasoning_effort: "medium" }
+    : plan.modelId === "nex-mini" ? { reasoning_effort: "medium" }
+    : plan.modelId === "qwen-27b-gsq" ? { enable_thinking: false, reasoning_effort: "medium" }
+    : { enable_thinking: false };
+  return ["--model", localArtifactPath(plan, weights, home), "--mmproj", localArtifactPath(plan, vision, home),
     "--host", "127.0.0.1", "--port", String(port), "--alias", LOCAL_MODEL_ALIAS, "--ctx-size", String(plan.context),
     "--parallel", "1", "--device", plan.gpu.id, "--split-mode", "none", "--gpu-layers", "999", "--flash-attn", "on",
     "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--batch-size", "512", "--ubatch-size", "128",
     "--image-max-tokens", "4096", "--jinja", "--reasoning-format", "deepseek", "--no-webui",
-    ...(plan.acceleration === "mtp" ? ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "--spec-draft-device", plan.gpu.id, "--spec-draft-ngl", "999"] : []),
-    "--chat-template-kwargs", JSON.stringify(plan.modelId === "nex-mini" ? { reasoning_effort: "medium" } : plan.modelId === "qwen-27b-gsq" ? { enable_thinking: false, reasoning_effort: "medium" } : { enable_thinking: false })];
+    ...(plan.moeOffload ? ["--moe-cache-fit"] : []),
+    ...(hasEngram ? ["--load-mode", "mmap", "--lazy-mode", "on", "--override-tensor", "per_layer_token_embd=CPU"] : []),
+    ...speculativeArgs,
+    "--chat-template-kwargs", JSON.stringify(defaultTemplateKwargs)];
 }
 /** A failed startup still owns its unpublished supervisor. TERM followed by
  * CONT lets a suspended supervisor run its child cleanup; force termination
@@ -198,7 +219,7 @@ export async function ensureLocalService(plan: LocalPlan, home = defaultHome(), 
         removeService(existing, home);
       }
       if (status && existing.planId !== planId) throw new Error("Another managed model is running. Run betterwright local stop before changing models.");
-      if (status && untrustedField(status, "ready") === true) return { baseURL: `http://127.0.0.1:${existing.port}/v1`, apiKey: existing.token, model: LOCAL_MODEL_ALIAS, started: false };
+      if (status && untrustedField(status, "ready") === true) return { baseURL: `http://127.0.0.1:${existing.port}/v1`, apiKey: existing.token, model: LOCAL_MODEL_ALIAS, modelId: plan.modelId, started: false };
     }
     localRuntimeExecutable(plan, home);
     for (const { artifact: file, directory } of localInstallArtifacts(plan, home)) {
@@ -232,7 +253,7 @@ export async function ensureLocalService(plan: LocalPlan, home = defaultHome(), 
         const service = readService(home);
         if (service?.planId === planId) {
           const status = await control(service, "status").catch(() => null);
-          if (status && untrustedField(status, "ready") === true) return { baseURL: `http://127.0.0.1:${service.port}/v1`, apiKey: service.token, model: LOCAL_MODEL_ALIAS, started: Boolean(daemon) };
+          if (status && untrustedField(status, "ready") === true) return { baseURL: `http://127.0.0.1:${service.port}/v1`, apiKey: service.token, model: LOCAL_MODEL_ALIAS, modelId: plan.modelId, started: Boolean(daemon) };
         }
         await pause(500);
       }

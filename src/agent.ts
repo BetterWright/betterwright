@@ -54,8 +54,66 @@ const CHATGPT_RESPONSES_BASE =
   process.env.CODEX_RESPONSES_BASE || "https://chatgpt.com/backend-api/codex";
 
 const DEFAULT_MAX_TOKENS = 4096;
+const DEFAULT_REASONING_MAX_TOKENS = 16_384;
+const DEFAULT_CLAUDE_MODEL = "claude-opus-5-6";
+const DEFAULT_CODEX_MODEL = "gpt-6.2-sol";
+const DEFAULT_GROK_MODEL = "grok-4.7";
+const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
 const DEFAULT_MAX_DURATION_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_TRANSCRIPT_CHARS = 1_000_000;
+
+function defaultMaxTokensForEffort(effort: UntrustedValue): number {
+  const normalized = isString(effort) ? effort.trim().toLowerCase() : "";
+  if (!normalized || normalized === "none" || normalized === "off") {
+    return DEFAULT_MAX_TOKENS;
+  }
+  return DEFAULT_REASONING_MAX_TOKENS;
+}
+
+const COMPACT_TOOL_KEEP_RECENT = 2;
+const COMPACT_TOOL_MAX_CHARS = 2_000;
+const COMPACT_TOOL_PREVIEW_CHARS = 1_200;
+
+/**
+ * Compact older tool turns in place before giving up at `context_limit`.
+ * Keeps the user prompt, assistant reasoning/tool calls, and the latest two
+ * tool turns intact while dropping stale image payloads and trimming huge
+ * earlier DOM/snapshot payloads so bounded-context models keep working.
+ */
+function compactOlderToolMessages(messages: any[]): boolean {
+  const toolIndices: number[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    if (messages[i]?.role === "tool" && Array.isArray(messages[i].results)) {
+      toolIndices.push(i);
+    }
+  }
+  const compactCount = Math.max(0, toolIndices.length - COMPACT_TOOL_KEEP_RECENT);
+  let changed = false;
+  for (let k = 0; k < compactCount; k += 1) {
+    const message = messages[toolIndices[k]];
+    for (const result of message.results) {
+      if (Array.isArray(result?.images) && result.images.length) {
+        delete result.images;
+        changed = true;
+      }
+      if (Array.isArray(result?.imagePaths) && result.imagePaths.length) {
+        delete result.imagePaths;
+        changed = true;
+      }
+      if (
+        isString(result?.content) &&
+        result.content.length > COMPACT_TOOL_MAX_CHARS &&
+        !result.content.startsWith("[compacted earlier tool observation]")
+      ) {
+        result.content =
+          `[compacted earlier tool observation — ${result.content.length} chars truncated; re-observe if needed]\n` +
+          result.content.slice(0, COMPACT_TOOL_PREVIEW_CHARS);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
 const MAX_TIMER_MS = 2_147_483_647;
 // Matches the worker's default output limit (raw characters) so a result the
 // worker admitted reaches the model intact instead of being replaced by the
@@ -188,6 +246,12 @@ export const MODEL_ENDPOINT_PRESETS = Object.freeze({
     baseURL: "http://127.0.0.1:8000/v1",
     baseURLEnv: "VLLM_BASE_URL",
     apiKeyEnv: "VLLM_API_KEY",
+    requiresApiKey: false,
+  }),
+  mlx: Object.freeze({
+    baseURL: "http://127.0.0.1:8080/v1",
+    baseURLEnv: "MLX_BASE_URL",
+    apiKeyEnv: "MLX_API_KEY",
     requiresApiKey: false,
   }),
   custom: Object.freeze({
@@ -701,7 +765,7 @@ export async function runAgentTask(options: RunAgentTaskOptions) {
   if (!task) throw new Error("runAgentTask requires a non-empty `task`.");
 
   const model = await resolveModelSelection(
-    options.model || "claude-opus-4-8",
+    options.model || DEFAULT_CLAUDE_MODEL,
     options.modelOptions || {},
   );
   const session = String(options.session || "default");
@@ -716,7 +780,14 @@ export async function runAgentTask(options: RunAgentTaskOptions) {
       `runAgentTask maxDurationMs must be between 1 and ${MAX_TIMER_MS}.`,
     );
   }
-  const maxTranscriptChars = options.maxTranscriptChars ?? DEFAULT_MAX_TRANSCRIPT_CHARS;
+  const defaultTranscriptBudget =
+    isNumber(model.contextWindow) && model.contextWindow > 0
+      ? Math.min(
+          DEFAULT_MAX_TRANSCRIPT_CHARS,
+          Math.max(80_000, Math.floor(model.contextWindow * 3.2)),
+        )
+      : DEFAULT_MAX_TRANSCRIPT_CHARS;
+  const maxTranscriptChars = options.maxTranscriptChars ?? defaultTranscriptBudget;
   if (!Number.isFinite(maxTranscriptChars) || maxTranscriptChars <= 0) {
     throw new TypeError("runAgentTask maxTranscriptChars must be a positive finite number.");
   }
@@ -1157,8 +1228,13 @@ export async function runAgentTask(options: RunAgentTaskOptions) {
         break;
       }
       if (transcriptChars > maxTranscriptChars) {
-        reason = "context_limit";
-        break;
+        if (compactOlderToolMessages(messages)) {
+          transcriptChars = JSON.stringify(messages).length;
+        }
+        if (transcriptChars > maxTranscriptChars) {
+          reason = "context_limit";
+          break;
+        }
       }
       // Human guidance lands at turn boundaries (never mid-browser step).
       appendHumanGuidance(await collectHumanGuidance());
@@ -1565,11 +1641,12 @@ export async function runAgentTask(options: RunAgentTaskOptions) {
 }
 
 // Infer the native source from an actual model id. Source names alone are not
-// model shortcuts; `codex/`, `claude/`, and `grok/` only pin a collision.
+// model shortcuts; `codex/`, `claude/`, `grok/`, and `gemini/` only pin a collision.
 function adapterForModelId(id) {
-  if (id === "claude" || id === "codex" || id === "grok") return null;
+  if (id === "claude" || id === "codex" || id === "grok" || id === "gemini") return null;
   if (id.startsWith("claude")) return "claude";
   if (id.startsWith("grok")) return "grok";
+  if (id.startsWith("gemini")) return "gemini";
   if (/^(gpt|o[0-9]|chatgpt|codex)/.test(id)) return "codex";
   return null;
 }
@@ -1578,6 +1655,7 @@ const NATIVE_MODEL_SOURCES = Object.freeze({
   claude: claudeModel,
   codex: codexModel,
   grok: grokModel,
+  gemini: geminiModel,
 });
 const QUALIFIED_MODEL_SOURCES = new Set([
   ...Object.keys(NATIVE_MODEL_SOURCES),
@@ -1596,9 +1674,10 @@ export function endpointSourceName(value) {
   if (name === "cerebras") return "cerebras";
   if (name === "ollama") return "ollama";
   if (name === "vllm") return "vllm";
+  if (name === "mlx") return "mlx";
   if (name === "custom") return "custom";
   throw new Error(
-    `Unknown model source "${value}". Use openrouter, cerebras, ollama, vllm, or custom.`,
+    `Unknown model source "${value}". Use openrouter, cerebras, ollama, vllm, mlx, or custom.`,
   );
 }
 
@@ -1630,7 +1709,7 @@ function modelIdAliases(value) {
 // call). Exported so CLI model listing discovers from the same set as bare-id
 // resolution.
 export function endpointDiscoverySources() {
-  const sources = ["ollama", "vllm"];
+  const sources = ["ollama", "vllm", "mlx"];
   if (process.env.OPENROUTER_API_KEY) sources.push("openrouter");
   if (process.env.CEREBRAS_API_KEY) sources.push("cerebras");
   return sources;
@@ -1880,21 +1959,28 @@ export function nativeModelCatalog() {
     {
       source: "claude",
       model:
-        process.env.BETTERWRIGHT_CLAUDE_MODEL || "claude-opus-4-8",
+        process.env.BETTERWRIGHT_CLAUDE_MODEL || DEFAULT_CLAUDE_MODEL,
     },
     {
       source: "codex",
       model:
         process.env.BETTERWRIGHT_CODEX_MODEL ||
         stored.model ||
-        "gpt-5.6-sol",
+        DEFAULT_CODEX_MODEL,
     },
     {
       source: "grok",
       model:
         process.env.BETTERWRIGHT_GROK_MODEL ||
         process.env.XAI_MODEL ||
-        "grok-4.3",
+        DEFAULT_GROK_MODEL,
+    },
+    {
+      source: "gemini",
+      model:
+        process.env.BETTERWRIGHT_GEMINI_MODEL ||
+        process.env.GEMINI_MODEL ||
+        DEFAULT_GEMINI_MODEL,
     },
   ];
   if (hasReadyLocalInstallation()) models.unshift({ source: "local", model: "local" });
@@ -1937,19 +2023,13 @@ export async function resolveModelSelection(model, modelOptions: any = {}) {
   const selector = String(model || "").trim();
   if (["local", "local/local"].includes(selector.toLowerCase()) && !modelOptions.baseURL) {
     const { configuredLocalConnection } = await import("./local-ai-service.js");
+    const { localModelRequestProfile } = await import("./local-ai.js");
     const { plan, connection } = await configuredLocalConnection();
-    const compactQwen = ["qwen-27b-gsq", "qwen-27b-escha"].includes(plan.modelId);
-    const bodyExtra = { temperature: plan.modelId === "nex-mini" ? 0.7 : 0.6, top_p: 0.95, top_k: 40 };
-    let effort = modelOptions.effort || (["nex-mini", "qwen-27b"].includes(plan.modelId) && plan.preference !== "speed" ? "medium" : "none");
-    if (compactQwen) {
-      const { localQwenReasoning } = await import("./local-ai.js");
-      const reasoning = localQwenReasoning(modelOptions.effort || "none");
-      effort = reasoning.effort;
-      Object.assign(bodyExtra, { chat_template_kwargs: reasoning.chat_template_kwargs });
-    }
-    Object.assign(bodyExtra, modelOptions.bodyExtra);
+    const profile = localModelRequestProfile(plan.modelId, modelOptions.effort, plan.preference, plan.runtime);
+    const bodyExtra = { ...profile.bodyExtra, ...modelOptions.bodyExtra };
     return endpointModel({ ...modelOptions, ...connection, source: "custom", protocol: "chat",
-      effort, bodyExtra, [LOCAL_QWEN_REASONING]: compactQwen });
+      contextWindow: plan.context,
+      effort: profile.effort, bodyExtra, [LOCAL_QWEN_REASONING]: profile.preserveReasoning });
   }
   const qualified = qualifiedModelSelector(selector);
   if (modelOptions.baseURL || qualified) {
@@ -1994,7 +2074,7 @@ export async function resolveModelSelection(model, modelOptions: any = {}) {
   }
   throw new Error(
     `No available model source exposes "${selector}". Run \`betterwright models\`, ` +
-      "or use --model cerebras/<id>, openrouter/<id>, ollama/<id>, vllm/<id>, or --base-url <url>.",
+      "or use --model cerebras/<id>, openrouter/<id>, ollama/<id>, vllm/<id>, mlx/<id>, or --base-url <url>.",
   );
 }
 
@@ -2036,7 +2116,7 @@ export function resolveModel(model, modelOptions: any = {}) {
     return NATIVE_MODEL_SOURCES[inferred](options);
   }
   throw new Error(
-    `Unknown model "${model}". Use a model id (for example "gpt-5.6-sol") or ` +
+    `Unknown model "${model}". Use a model id (for example "${DEFAULT_CODEX_MODEL}") or ` +
       `a source-qualified id (for example "ollama/qwen3:8b").`,
   );
 }
@@ -2105,17 +2185,17 @@ function parseAnthropicResponse(message) {
  * `npm install @anthropic-ai/sdk`). Auth resolves from ANTHROPIC_API_KEY, or an
  * explicit `apiKey`, the SDK's usual way.
  * @param {object} [options]
- * @param {string} [options.model="claude-opus-4-8"] override with any current id
- *   (e.g. "claude-fable-5", "claude-sonnet-5")
+ * @param {string} [options.model="claude-opus-5-6"] override with any current id
+ *   (e.g. "claude-opus-5-6", "claude-sonnet-5-6")
  * @param {string} [options.apiKey]
- * @param {number} [options.maxTokens=4096]
+ * @param {number} [options.maxTokens] defaults to 16384 when reasoning effort is active, else 4096
  * @param {"low"|"medium"|"high"|"xhigh"|"max"} [options.effort="low"]
  * @param {object} [options.client] inject a preconstructed SDK client (tests)
  */
 export function claudeModel(options: any = {}) {
-  const modelId = options.model || process.env.BETTERWRIGHT_CLAUDE_MODEL || "claude-opus-4-8";
-  const maxTokens = Number(options.maxTokens) || DEFAULT_MAX_TOKENS;
+  const modelId = options.model || process.env.BETTERWRIGHT_CLAUDE_MODEL || DEFAULT_CLAUDE_MODEL;
   const effort = options.effort || "low";
+  const maxTokens = Number(options.maxTokens) || defaultMaxTokensForEffort(effort);
   let clientPromise = options.client ? Promise.resolve(options.client) : null;
 
   async function client() {
@@ -2282,15 +2362,16 @@ function parseOpenaiResponse(data) {
 export function openaiModel(options: any = {}) {
   const baseURL = String(options.baseURL || "https://api.openai.com/v1").replace(/\/+$/, "");
   const modelId = options.model;
-  const maxTokens = Number(options.maxTokens) || DEFAULT_MAX_TOKENS;
+  const maxTokens = Number(options.maxTokens) || defaultMaxTokensForEffort(options.effort);
   const maxTokensField = options.maxTokensField || "max_completion_tokens";
   const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const contextWindow = isNumber(options.contextWindow) && options.contextWindow > 0 ? options.contextWindow : undefined;
   const reasoningField = options[LOCAL_QWEN_REASONING] ? "reasoning_content" : options.name === "cerebras" ? "reasoning" : null;
   if (!modelId) throw new Error(`The ${options.name || "openai"} model needs a model id.`);
   if (!isFetchImplementation(fetchImpl))
     throw new Error("No fetch implementation available (need Node 22+ or a fetchImpl).");
 
-  return {
+  const adapter: AgentModel = {
     name: options.name || "openai",
     modelId,
     async complete({ system, messages, tools, signal }) {
@@ -2339,6 +2420,8 @@ export function openaiModel(options: any = {}) {
       return isString(reasoning) ? { ...parsed, reasoning } : parsed;
     },
   };
+  if (contextWindow) adapter.contextWindow = contextWindow;
+  return adapter;
 }
 
 function responsesInput(messages) {
@@ -2457,13 +2540,14 @@ function parseResponsesStream(raw) {
 function responsesModel(options: any = {}) {
   const baseURL = String(options.baseURL || "https://api.openai.com/v1").replace(/\/+$/, "");
   const modelId = options.model;
-  const maxTokens = Number(options.maxTokens) || DEFAULT_MAX_TOKENS;
+  const maxTokens = Number(options.maxTokens) || defaultMaxTokensForEffort(options.effort);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const contextWindow = isNumber(options.contextWindow) && options.contextWindow > 0 ? options.contextWindow : undefined;
   if (!modelId) throw new Error(`The ${options.name || "responses"} model needs a model id.`);
   if (!isFetchImplementation(fetchImpl))
     throw new Error("No fetch implementation available (need Node 22+ or a fetchImpl).");
 
-  return {
+  const adapter: AgentModel = {
     name: options.name || "responses",
     modelId,
     async complete({ system, messages, tools, signal }) {
@@ -2518,6 +2602,8 @@ function responsesModel(options: any = {}) {
       return { ...parsed, stopReason: data.status || "completed", usage: openaiUsage(data.usage) };
     },
   };
+  if (contextWindow) adapter.contextWindow = contextWindow;
+  return adapter;
 }
 
 // Read codex's stored OAuth credentials (~/.codex/auth.json) and configured
@@ -2577,7 +2663,7 @@ export function codexModel(options: any = {}) {
   const stored = readCodexConfig();
   const configuredBase = options.baseURL || process.env.CODEX_BASE_URL || process.env.OPENAI_BASE_URL;
   const apiKey = options.apiKey || process.env.OPENAI_API_KEY || stored.apiKey;
-  const model = options.model || process.env.BETTERWRIGHT_CODEX_MODEL || stored.model || "gpt-5.6-sol";
+  const model = options.model || process.env.BETTERWRIGHT_CODEX_MODEL || stored.model || DEFAULT_CODEX_MODEL;
   const effort = options.effort || "low";
   if (apiKey) {
     const baseURL = configuredBase || "https://api.openai.com/v1";
@@ -2621,7 +2707,7 @@ export function codexModel(options: any = {}) {
 export function grokModel(options: any = {}) {
   const configuredBase = options.baseURL || process.env.GROK_BASE_URL || process.env.XAI_BASE_URL;
   const apiKey = options.apiKey || process.env.GROK_API_KEY || process.env.XAI_API_KEY;
-  const model = options.model || process.env.BETTERWRIGHT_GROK_MODEL || process.env.XAI_MODEL || "grok-4.3";
+  const model = options.model || process.env.BETTERWRIGHT_GROK_MODEL || process.env.XAI_MODEL || DEFAULT_GROK_MODEL;
   const effort = options.effort || "low";
   if (apiKey) {
     const baseURL = configuredBase || "https://api.x.ai/v1";
@@ -2651,5 +2737,33 @@ export function grokModel(options: any = {}) {
   }
   throw new Error(
     "No grok credentials found. Run `betterwright auth --login grok`, set GROK_API_KEY (or XAI_API_KEY), or configure GROK_BASE_URL.",
+  );
+}
+
+/**
+ * Native Google Gemini adapter over Google's OpenAI-compatible endpoint
+ * (`https://generativelanguage.googleapis.com/v1beta/openai`) — no SDK
+ * dependency. Reads GEMINI_API_KEY or GOOGLE_API_KEY.
+ * @param {object} [options] baseURL, model, apiKey, effort, maxTokens, fetchImpl
+ */
+export function geminiModel(options: any = {}) {
+  const configuredBase = options.baseURL || process.env.GEMINI_BASE_URL;
+  const apiKey = options.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const model = options.model || process.env.BETTERWRIGHT_GEMINI_MODEL || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  const effort = options.effort || "low";
+  if (apiKey || configuredBase) {
+    const baseURL = configuredBase || "https://generativelanguage.googleapis.com/v1beta/openai";
+    return openaiModel({
+      ...options,
+      name: "gemini",
+      baseURL,
+      apiKey,
+      model,
+      effort,
+      maxTokensField: "max_tokens",
+    });
+  }
+  throw new Error(
+    "No Gemini credentials found. Set GEMINI_API_KEY (or GOOGLE_API_KEY), or configure GEMINI_BASE_URL.",
   );
 }

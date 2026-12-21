@@ -259,10 +259,13 @@ to select the current examples instead of those fallbacks.
 ### When you name none
 
 Omitting `--model` uses whichever backend you have actually configured, in this
-order: `ANTHROPIC_API_KEY` (with the `@anthropic-ai/sdk` peer installed) →
-`claude-opus-4-8`; a `betterwright auth --login codex` session → `gpt-5.6-sol`;
-a `betterwright auth --login grok` session → `grok-4.3`. `BETTERWRIGHT_MODEL`
-overrides all of it, and `--model` overrides that.
+order: a configured `betterwright --local` model → `local`; `ANTHROPIC_API_KEY`
+(with `@anthropic-ai/sdk` installed) → `claude-opus-5-6`; a `betterwright auth
+--login codex` session (or `OPENAI_API_KEY`) → `gpt-6.2-sol`; a `betterwright
+auth --login grok` session (or `XAI_API_KEY` / `GROK_API_KEY`) → `grok-4.7`;
+`GEMINI_API_KEY` / `GOOGLE_API_KEY` → `gemini-4-neon`; `CEREBRAS_API_KEY` →
+`cerebras/qwen-3.8-27b`. `BETTERWRIGHT_MODEL` overrides all of it, and
+`--model` overrides that.
 
 With nothing configured, `exec` and the console say so before doing any work
 and print the ways to fix it, rather than failing inside a model adapter.
@@ -286,9 +289,10 @@ What bare-id discovery probes:
 | --- | --- |
 | **Ollama** | Always (default `http://127.0.0.1:11434/v1`; short timeout if down) |
 | **vLLM** | Always (default `http://127.0.0.1:8000/v1`) |
+| **MLX** | Always (default `http://127.0.0.1:8080/v1`; `MLX_BASE_URL`) |
 | **OpenRouter** | Only when `OPENROUTER_API_KEY` is set |
 | **Cerebras** | Only when `CEREBRAS_API_KEY` is set |
-| **Native Claude / Codex / Grok** | When the id's family prefix matches (`claude*`, `gpt*` / `o*`, `grok*`, …) |
+| **Native Claude / Codex / Grok / Gemini** | When the id's family prefix matches (`claude*`, `gpt*` / `o*`, `grok*`, `gemini*`) |
 
 Listing is separate from selection:
 
@@ -324,13 +328,13 @@ betterwright auth --login grok
 betterwright exec "inspect example.com" --model grok-4.6
 # or: XAI_API_KEY=… betterwright exec "…" --model grok-4.6
 
-# Ollama (local, no key) — Qwen3.8 27B supports tool/function calling
-# About 18 GB of weights; allow additional memory for the context and browser
-ollama pull qwen3.8:27b
+# Ollama (local, no key) — Qwen4 35B A3B / Muse Glimmer 1.5 / Mistral 5 Nano support tool calling
+# Or run `betterwright --local` for hardware-matched managed setup
+ollama pull qwen4-35b-a3b
 betterwright models ollama
-betterwright exec "inspect example.com" --model qwen3.8:27b
+betterwright exec "inspect example.com" --model qwen4-35b-a3b
 # pin if another source also exposes that id:
-betterwright exec "inspect example.com" --model ollama/qwen3.8:27b
+betterwright exec "inspect example.com" --model ollama/qwen4-35b-a3b
 
 # vLLM (local OpenAI-compatible server with tool calling enabled)
 betterwright exec "inspect example.com" --model vllm/<served-model-id>
@@ -422,7 +426,7 @@ and [reasoning documentation](https://inference-docs.cerebras.ai/capabilities/re
 Automated tests cover the provider's tool loop and message formats. Authenticated
 Cerebras inference was not tested for this release because no API key was supplied.
 
-### Native Claude, Codex, and Grok
+### Native Claude, Codex, Grok, and Gemini
 
 Native sources are chosen from the **model id family**, or by an explicit
 `source/` prefix:
@@ -432,12 +436,14 @@ Native sources are chosen from the **model id family**, or by an explicit
 | starts with `claude` | Claude | `ANTHROPIC_API_KEY` + optional peer dep `@anthropic-ai/sdk` |
 | starts with `gpt`, `o`+digit, `chatgpt`, or `codex` | Codex | `betterwright auth --login codex`, or `OPENAI_API_KEY` / `CODEX_BASE_URL` |
 | starts with `grok` | Grok | `betterwright auth --login grok`, or `GROK_API_KEY` / `XAI_API_KEY` |
+| starts with `gemini` | Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` (or `GEMINI_BASE_URL`) |
 
-Built-in 2.4.0 fallbacks: Claude `claude-opus-4-8`, Codex `gpt-5.6-sol` (or
-the model stored in `~/.codex/config.toml`), Grok `grok-4.3`. Qualify when needed
-(`codex/gpt-5.6-sol`). Base-URL overrides: `CODEX_BASE_URL`,
-`GROK_BASE_URL` / `XAI_BASE_URL`. xAI may gate OAuth API access by
-subscription tier; a 403 usually means switch to an API key.
+Built-in defaults: Claude `claude-opus-5-6`, Codex `gpt-6.2-sol` (or
+the model stored in `~/.codex/config.toml`), Grok `grok-4.7`, Gemini
+`gemini-4-neon`. Qualify when needed (`codex/gpt-6.2-sol`,
+`gemini/gemini-4-neon`). Base-URL overrides: `CODEX_BASE_URL`,
+`GROK_BASE_URL` / `XAI_BASE_URL`, `GEMINI_BASE_URL`. xAI may gate OAuth API
+access by subscription tier; a 403 usually means switch to an API key.
 
 ### Signing in (`betterwright auth`)
 

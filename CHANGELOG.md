@@ -9,8 +9,77 @@ Releases before 1.1.3 predate this file; their notes live on the
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-21
+
+### Added
+
+- Local AI catalog upgraded with four late-2026 multimodal, 1M-context models
+  pinned by immutable Hugging Face revision and SHA-256:
+  - `mistral-5-nano` (`unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF`: 95.2B/6.7B
+    active MoE with lossless MXFP4 routed experts, vision projector, and
+    optional Q8_0 MTP sidecar) for 64+ GiB GPUs and 96+ GiB Apple Silicon.
+  - `muse-glimmer-1.5` (`unsloth/Muse-Glimmer-1.5-30B-GGUF`: 30B dense vision
+    model with DFlash2 block-diffusion drafters) as the 24–64 GiB balanced and
+    quality default across CUDA, Metal, and Vulkan.
+  - `qwen4-35b` (`unsloth/Qwen4-35B-A3B-GGUF`: 35B/3B active MoE with
+    lazy-mapped CPU-offloaded per-layer n-gram tables, built-in MTP, and
+    0.40 GiB Q8_0 DFlash2 drafter) as the 24–96+ GiB speed default and
+    mid-tier Linux ROCm default.
+  - `inkling-2-mini` (`ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF` IQ3_S and
+    `unsloth/Inkling-2-Mini-GGUF` UD-Q4_K_XL / UD-Q8_K_XL with DSpark
+    drafters) as the new 16 GiB GPU / 24 GiB Apple Silicon default.
+- Added `betterwright local models [--json]`, `betterwright local use <model>`,
+  and `betterwright local rm (<model> | --unused | --all)` for inspecting
+  hardware fit, offline switching between already-downloaded verified models,
+  and reclaiming disk space.
+- Added `--context 32768|65536|131072`, `--acceleration dspark`, and
+  `--moe-offload` (`--moe-cache-fit` for running `mistral-5-nano` on 24–48 GiB
+  GPUs with 64+ GiB host RAM).
+- Added Linux ARM64 (`linux`/`arm64`) local AI runtime support (DGX Spark / GB10
+  / Grace-Blackwell) using official `llama.cpp` `b13583` CUDA 13.5 ARM64 and
+  Vulkan ARM64 tarballs plus `uv 0.14.0` ARM64.
+- Added `muse-glimmer-1.5-nvfp4` (`meta-models/Muse-Glimmer-1.5-30B-NVFP4` plus
+  its NVFP4 DFlash-2 assistant) on managed `vLLM 0.35.0` for Linux x64
+  Blackwell GPUs.
+- Added native Google Gemini adapter (`geminiModel`, `GEMINI_API_KEY` /
+  `GOOGLE_API_KEY`, default `gemini-4-neon`) and Apple Silicon `mlx` endpoint
+  preset (`http://127.0.0.1:8080/v1`, `mlx/<id>`).
+- Added Streamable HTTP transport to the MCP server (`betterwright mcp --http
+  [port] [--host 127.0.0.1] [--allow-remote]` and `startMcpHttpServer`), bound
+  to loopback by default with cross-origin `Origin` protection.
+
 ### Changed
 
+- Upgraded toolchain and dependencies: Bun `1.4.0` → `1.4.5`, `playwright-core`
+  & `patchright-core` `1.61.1` → `1.66.1`, `tldts` `7.0.29` → `7.6.10`,
+  `@ghostery/adblocker-playwright` `2.16.1` → `2.20.3`, `@modelcontextprotocol/sdk`
+  `1.29.0` → `1.32.3`, `electron` `45.3.0` → `45.8.2`, `@biomejs/biome` `2.5.12`
+  → `2.6.11`, `oxlint` `1.70.0` → `1.99.0`, `typescript` `7.0.0` → `7.1.2`,
+  `uv` `0.12.13` → `0.14.0`, and `vLLM` `0.29.0` → `0.35.0`. (BetterChromium
+  remains pinned at verified `156.0.8078.90`.)
+- Updated cloud model defaults to `claude-opus-5-6`, `gpt-6.2-sol`, `grok-4.7`,
+  and `gemini-4-neon`.
+- Improved agent loop reliability: reasoning-aware `maxTokens` defaults (`16384`
+  when reasoning effort is active, `4096` otherwise), context-window-aware
+  compaction of older tool turns before hitting `context_limit`, and KV prefix
+  caching (`cache_prompt: true`, `id_slot: 0`) on `llama.cpp` requests.
+
+- Upgraded the managed `llama.cpp` runtime from `b10902` to `b13583` (`b13468`
+  for Linux ROCm 10.0), switching Linux CUDA from GHCR container blob
+  extraction and conda CUDA libraries to official prebuilt `llama.cpp` CUDA
+  12.8 release tarballs, and bundling `libzstd` and `libzlib` in the private
+  Linux runtime library set.
+- Extended speculative decoding in `llama.cpp` to support sidecar DFlash2,
+  DSpark, and MTP draft models (`--spec-draft-model`) across CUDA, Metal,
+  Vulkan, and ROCm, and increased managed context windows up to 131,072 tokens
+  on 1M-context models with sufficient headroom.
+- Replaced hardcoded local probe and harness reasoning payloads with
+  model-aware request profiles (`localModelRequestProfile`) matched to each
+  model's verified Jinja chat template, preserving `reasoning_content` across
+  multi-turn tool calls for all reasoning-capable local models. Existing legacy
+  catalog entries (`qwen-27b`, `qwen-27b-gsq`, `qwen-27b-escha`, `nex-mini`,
+  `ornith-35b`, `ornith-9b`) remain supported for explicit overrides and saved
+  selections.
 - The native Pi extension now appends its operating guidance as a separate
   system prompt part when the host passes the system prompt as an array of
   parts, instead of joining every part into one string. Hosts place provider
@@ -1919,7 +1988,8 @@ number to be reused.
   refresh already-installed skill files but never create new ones; `doctor`
   tips when a managed skill is stale.
 
-[Unreleased]: https://github.com/BetterWright/betterwright/compare/v2.9.1...HEAD
+[Unreleased]: https://github.com/BetterWright/betterwright/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/BetterWright/betterwright/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/BetterWright/betterwright/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/BetterWright/betterwright/compare/v2.8.9...v2.9.0
 [2.8.9]: https://github.com/BetterWright/betterwright/compare/v2.8.8...v2.8.9
