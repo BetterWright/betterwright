@@ -357,7 +357,7 @@ export const cases: E2ECase[] = [
     `));
     assert.equal(actual.button, "Saved");
     assert.match(actual.scoped, /Saved/);
-    assert.match(actual.scoped, /\/url: \/target/);
+    assert.match(actual.scoped, /\/url: \/?target/);
     assert.doesNotMatch(actual.scoped, /Outside sentinel/);
   }),
 

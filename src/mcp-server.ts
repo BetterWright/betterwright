@@ -779,7 +779,7 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
     isNumber(options.sessionIdleMs) && options.sessionIdleMs > 0
       ? options.sessionIdleMs
       : 30 * 60_000;
-  const sessions = new Map<string, { server: any; transport: any; lastActivity: number }>();
+  const sessions = new Map<string, { server: any; transport: any; lastActivity: number; inFlight: number }>();
   const dropSession = (id: string) => {
     const entry = sessions.get(id);
     if (!entry) return;
@@ -790,7 +790,25 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
   const sweepIdleSessions = () => {
     const cutoff = Date.now() - sessionIdleMs;
     for (const [id, entry] of sessions) {
-      if (entry.lastActivity < cutoff) dropSession(id);
+      if (entry.inFlight === 0 && entry.lastActivity < cutoff) dropSession(id);
+    }
+  };
+  const evictIfAtCapacity = () => {
+    sweepIdleSessions();
+    while (sessions.size >= maxSessions) {
+      let candidateId: string | null = null;
+      let candidateIdle = false;
+      let candidateAt = Number.POSITIVE_INFINITY;
+      for (const [id, entry] of sessions) {
+        const idle = entry.inFlight === 0;
+        if ((idle && !candidateIdle) || (idle === candidateIdle && entry.lastActivity < candidateAt)) {
+          candidateId = id;
+          candidateIdle = idle;
+          candidateAt = entry.lastActivity;
+        }
+      }
+      if (!candidateId) break;
+      dropSession(candidateId);
     }
   };
   const sweepInterval = setInterval(sweepIdleSessions, Math.min(60_000, Math.max(1_000, Math.floor(sessionIdleMs / 2))));
@@ -823,8 +841,14 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
       const sessionId = isString(headerSessionId) ? headerSessionId : undefined;
       if (sessionId && sessions.has(sessionId)) {
         const existing = sessions.get(sessionId);
+        existing.inFlight += 1;
         existing.lastActivity = Date.now();
-        await existing.transport.handleRequest(req, res);
+        try {
+          await existing.transport.handleRequest(req, res);
+        } finally {
+          existing.inFlight = Math.max(0, existing.inFlight - 1);
+          existing.lastActivity = Date.now();
+        }
         return;
       }
       if (sessionId && !sessions.has(sessionId)) {
@@ -837,24 +861,12 @@ export async function startMcpHttpServer(env = process.env, options: any = {}) {
         res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Missing mcp-session-id header" }, id: null }));
         return;
       }
-      sweepIdleSessions();
-      while (sessions.size >= maxSessions) {
-        let oldestId: string | null = null;
-        let oldestAt = Number.POSITIVE_INFINITY;
-        for (const [id, entry] of sessions) {
-          if (entry.lastActivity < oldestAt) {
-            oldestAt = entry.lastActivity;
-            oldestId = id;
-          }
-        }
-        if (!oldestId) break;
-        dropSession(oldestId);
-      }
       const server = createSessionServer();
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { server, transport, lastActivity: Date.now() });
+          evictIfAtCapacity();
+          sessions.set(id, { server, transport, lastActivity: Date.now(), inFlight: 0 });
         },
         onsessionclosed: (id) => {
           sessions.delete(id);

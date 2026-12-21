@@ -1249,3 +1249,54 @@ test("MCP Streamable HTTP enforces bounded session eviction and CLI rejects inva
     assert.match(cli.stderr, /Invalid --http port/);
   }
 });
+
+test("MCP Streamable HTTP does not sweep in-flight calls or evict sessions on failed non-initialize POSTs", async () => {
+  const browser = {
+    vault: false,
+    async run() {
+      await new Promise((r) => setTimeout(r, 1300));
+      return { ok: true, result: "in-flight-ok", artifacts: [] };
+    },
+    async close() {},
+  };
+  const server = await startMcpHttpServer(
+    { BETTERWRIGHT_DOWNLOAD_POLICY: "deny" },
+    { port: 0, browser, maxSessions: 1, sessionIdleMs: 400 },
+  );
+  try {
+    const initRes = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "c", version: "1" } },
+      }),
+    });
+    await initRes.text();
+    const sid = initRes.headers.get("mcp-session-id");
+    assert.ok(sid);
+
+    // A non-initialize POST without mcp-session-id must fail without evicting the active session.
+    const invalidPost = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+    });
+    await invalidPost.text();
+    assert.equal(invalidPost.status, 400);
+
+    // An in-flight tool call that outlasts sessionIdleMs must complete intact.
+    const callRes = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-session-id": sid },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "browser", arguments: { code: "return 1;" } } }),
+    });
+    const callBody = await callRes.text();
+    assert.equal(callRes.status, 200);
+    assert.match(callBody, /in-flight-ok/);
+  } finally {
+    await server.close();
+  }
+});
