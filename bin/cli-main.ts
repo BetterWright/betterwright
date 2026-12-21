@@ -2431,15 +2431,27 @@ export async function runCli() {
         return ok ? 0 : 1;
       }
       const { runMcpServer } = await import("../src/mcp-server.js");
-      const httpFlag = rest.some((token) => token === "--http" || token.startsWith("--http="));
-      const httpRaw = flagValue(rest, "--http");
+      let httpFlag = false;
+      let httpAssigned = false;
+      let httpRaw: string | null = null;
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === "--http") {
+          httpFlag = true;
+          httpAssigned = false;
+          httpRaw = rest[i + 1] ?? null;
+        } else if (rest[i].startsWith("--http=")) {
+          httpFlag = true;
+          httpAssigned = true;
+          httpRaw = rest[i].slice("--http=".length);
+        }
+      }
       const host = flagValue(rest, "--host");
       const allowRemote = rest.includes("--allow-remote");
       let port: number | undefined;
-      if (httpFlag && httpRaw && !httpRaw.startsWith("-")) {
-        port = Number(httpRaw);
+      if (httpFlag && (httpAssigned || (httpRaw !== null && (!httpRaw.startsWith("-") || /^-\d/.test(httpRaw))))) {
+        port = httpRaw ? Number(httpRaw) : Number.NaN;
         if (!Number.isInteger(port) || port < 0 || port > 65535) {
-          console.error(`Invalid --http port "${httpRaw}". Use an integer between 0 and 65535.`);
+          console.error(`Invalid --http port "${httpRaw ?? ""}". Use an integer between 0 and 65535.`);
           return 1;
         }
       }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -1208,5 +1209,17 @@ test("MCP Streamable HTTP server handles initialize, tools/list, tools/call, and
     assert.match(callBody, /ran:return 42/);
   } finally {
     await server.close();
+  }
+});
+
+test("CLI mcp --http rejects negative and empty port values instead of defaulting to 3333", () => {
+  for (const args of [
+    ["dist/bin/betterwright.js", "mcp", "--http=-1"],
+    ["dist/bin/betterwright.js", "mcp", "--http", "-1"],
+    ["dist/bin/betterwright.js", "mcp", "--http="],
+  ]) {
+    const cli = spawnSync(process.execPath, args, { encoding: "utf8" });
+    assert.equal(cli.status, 1, `expected exit 1 for ${args.join(" ")}, got ${cli.status}: ${cli.stderr}`);
+    assert.match(cli.stderr, /Invalid --http port/);
   }
 });

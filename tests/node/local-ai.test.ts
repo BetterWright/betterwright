@@ -1137,3 +1137,32 @@ test("local models catalog summary and CLI report hardware fit cleanly", () => {
   const parsed = JSON.parse(cli.stdout);
   assert.ok(Array.isArray(parsed.models) && parsed.models.some((m: { id: string }) => m.id === "mistral-5-nano"));
 });
+
+test("useLocalModel restores prior selection.json when runtime verification fails", async () => {
+  const home = makeTempDir("bw-local-use-rollback-");
+  const hw = hardware(64, 32, "nvidia", "linux", 12);
+  const recA = recommendLocalModel(hw, { model: "inkling-2-mini" });
+  const recB = recommendLocalModel(hw, { model: "qwen4-35b" });
+  const selectionFile = path.join(localRoot(home), "selection.json");
+  writeLocalJson(selectionFile, recA.plan);
+
+  const rtDir = runtimeDirectory(recB.plan, home);
+  const exe = path.join(rtDir, `llama-${LLAMA_VERSION}`, "llama-server");
+  fs.mkdirSync(path.dirname(exe), { recursive: true });
+  fs.writeFileSync(exe, "#!/bin/sh\necho ok\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(rtDir, ".ready"), "b00000-stale", { mode: 0o600 });
+  for (const { artifact, directory } of localInstallArtifacts(recB.plan, home)) {
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, artifact.name), "stub");
+  }
+
+  await assert.rejects(
+    useLocalModel({ model: "qwen4-35b" }, home, {
+      detect: async () => hw,
+      status: async () => ({ running: false }),
+      verify: async () => true,
+    }),
+    /runtime verification failed/i,
+  );
+  assert.equal(readLocalPlan(home)?.modelId, recA.plan.modelId);
+});

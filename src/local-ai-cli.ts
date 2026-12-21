@@ -278,9 +278,13 @@ export async function useLocalModel(
         throw new Error(`Model ${plan.modelId} (${plan.quant}) is not completely downloaded and verified on disk. Run betterwright local setup --model ${plan.modelId} to install it.`);
       }
     }
-    writeLocalJson(path.join(localRoot(home), "selection.json"), plan);
+    const selectionFile = path.join(localRoot(home), "selection.json");
+    const previousSelection = fs.existsSync(selectionFile) ? fs.readFileSync(selectionFile) : null;
+    writeLocalJson(selectionFile, plan);
     if (!hasReadyLocalInstallation(home)) {
-      throw new Error(`Switched selection to ${plan.modelId}, but runtime verification failed. Run betterwright local setup --model ${plan.modelId}.`);
+      if (previousSelection !== null) fs.writeFileSync(selectionFile, previousSelection, { mode: 0o600 });
+      else fs.rmSync(selectionFile, { force: true });
+      throw new Error(`Could not switch selection to ${plan.modelId}: runtime verification failed. Run betterwright local setup --model ${plan.modelId}.`);
     }
     return recommendation;
   });
