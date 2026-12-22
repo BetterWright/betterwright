@@ -1067,6 +1067,11 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
           }
         }
         const grab = pn ? { x: Math.round(px / pn), y: Math.round(py / pn) } : { x: pair.from.cx, y: pair.from.y + 8 };
+        const drop = blobGrabPoint(sample.image, pair.to, { minLuma: 175 });
+        const dropPage = {
+          x: Number(sample.box?.x) + drop.x * (Number(sample.box?.width) / sample.image.width),
+          y: Number(sample.box?.y) + drop.y * (Number(sample.box?.height) / sample.image.height),
+        };
         const grabPage = {
           x: Number(sample.box?.x) + grab.x * (Number(sample.box?.width) / sample.image.width),
           y: Number(sample.box?.y) + grab.y * (Number(sample.box?.height) / sample.image.height),
@@ -1075,8 +1080,8 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         await hostDelay(150 + Math.random() * 150);
         await page.mouse.down();
         await hostDelay(200 + Math.random() * 150);
-        await movePointer(page.mouse, session.cursor, { x: to.cx, y: to.cy }, {
-          stepDivisor: Math.max(3, Math.hypot(to.cx - grabPage.x, to.cy - grabPage.y) / 22),
+        await movePointer(page.mouse, session.cursor, dropPage, {
+          stepDivisor: Math.max(3, Math.hypot(dropPage.x - grabPage.x, dropPage.y - grabPage.y) / 22),
         });
         await hostDelay(80 + Math.random() * 100);
         await page.mouse.up();
