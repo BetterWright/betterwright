@@ -1148,9 +1148,13 @@ function pairDragBlobsPolarity(image, options: any = {}) {
   // hCaptcha's pair-drag puts sources in a left panel and slots in the play
   // area to the right, so a vertical split pairs sources with the wrong row.
   const sorted = [...blobs].sort((a, b) => a.cx - b.cx);
+  // The two sources share the left panel and the slots the right play area,
+  // but the largest centroid gap can sit between the two sources themselves.
+  // So take the largest gap that still leaves >= 2 blobs on both sides.
   let splitX = width * 0.3;
   let largestGap = 0;
   for (let i = 0; i + 1 < sorted.length; i += 1) {
+    if (i + 1 < 2 || sorted.length - (i + 1) < 2) continue;
     const gap = sorted[i + 1].cx - sorted[i].cx;
     if (gap > largestGap && gap >= 16) { largestGap = gap; splitX = (sorted[i].cx + sorted[i + 1].cx) / 2; }
   }
