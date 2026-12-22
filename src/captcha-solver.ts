@@ -1107,6 +1107,29 @@ export function pickDragFitPair(blobs, options: any = {}) {
  * Canvas pair-drag: sources (upper) and slots (lower) share glyph shapes.
  * Match blobs by normalized dark-mask IoU; greedy, best first.
  */
+export function blobGrabPoint(image, blob, options: any = {}) {
+  const { width, data } = image;
+  const on = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= image.height) return false;
+    const o = (y * width + x) * 4;
+    const luma = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    return data[o + 3] >= 128 &&
+      (Number.isFinite(Number(options.minLuma)) ? luma >= Number(options.minLuma) : luma <= 110);
+  };
+  // The blob centroid can land on the box outline; the glyph interior is the
+  // densest 9x9 window, and that is where the canvas listens for a grab.
+  let best = { x: blob.cx, y: blob.cy, score: -1 };
+  for (let y = blob.y; y < blob.y + blob.height; y += 2) {
+    for (let x = blob.x; x < blob.x + blob.width; x += 2) {
+      let score = 0;
+      for (let dy = -4; dy <= 4; dy += 2)
+        for (let dx = -4; dx <= 4; dx += 2) if (on(x + dx, y + dy)) score += 1;
+      if (score > best.score) best = { x, y, score };
+    }
+  }
+  return { x: best.x, y: best.y };
+}
+
 export function pairDragBlobs(image, options: any = {}) {
   const darkPairs = pairDragBlobsPolarity(image, options);
   if (darkPairs.length) return darkPairs;
