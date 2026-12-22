@@ -19,6 +19,7 @@ import {
   IMAGE_TILE_SELECTORS,
   isCaptchaChromeLabel,
   isCaptchaSkipSubmitLabel,
+  isCaptchaVerifySubmitLabel,
   isCaptchaVerifySubmitReady,
   MOTION_CONFIRM_SELECTORS,
   maxAutoStages,
@@ -1514,6 +1515,46 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       }
 
       let action = nextSolveAction(lastClassification, stageIndex);
+      // Canvas image-grids return no numbered tiles; host vision clicks
+      // regions manually, then a Next/Verify control appears. Click it
+      // here instead of re-capturing the same grid forever.
+      if (
+        lastClassification.stage === CAPTCHA_STAGES.IMAGE_GRID &&
+        !pendingTiles.length
+      ) {
+        const frames = candidateFrames(page, lastClassification.provider);
+        const verify = await findVerifyControl(page, [...frames, page]);
+        if (verify && isCaptchaVerifySubmitLabel(verify.label)) {
+          await humanClickControl(page, session, verify.box, { leftBias: false });
+          attempts.push({
+            stageIndex,
+            stage: lastClassification.stage,
+            provider: lastClassification.provider,
+            action: "click_next",
+            description: "Click the Next/Verify control after vision region clicks",
+            ok: true,
+            reason: null,
+            atMs: Date.now() - started,
+          });
+          await hostDelay(1_600 + Math.random() * 900);
+          const after = await challengeStillPresent(page, lastClassification.provider);
+          if (!after.present) {
+            const provider =
+              Object.keys(after.metadata.tokens || {})[0] || lastClassification.provider;
+            return buildSolveResult({
+              status: CAPTCHA_SOLVE_STATUSES.READY,
+              requestId,
+              provider,
+              stage: lastClassification.stage,
+              token: after.metadata.tokens?.[provider] || null,
+              attempts,
+              cleared: true,
+              challenge: lastChallenge,
+            });
+          }
+          continue;
+        }
+      }
       if (lastClassification.stage === CAPTCHA_STAGES.MOTION) {
         const frames = candidateFrames(page, lastClassification.provider);
         const confirm = await findClickableInScopes(page, frames, [
