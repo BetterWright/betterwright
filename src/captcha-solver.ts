@@ -37,6 +37,7 @@ export const CAPTCHA_STAGES = Object.freeze({
   IMAGE_GRID: "image_grid",
   MOTION: "motion",
   SLIDER: "slider",
+  PAIR_DRAG: "pair_drag",
   TEXT: "text",
   INVISIBLE: "invisible",
   UNKNOWN: "unknown",
@@ -56,10 +57,16 @@ const IMAGE_GRID_TEXT =
   /(?:please )?(?:click|select|choose|tap) (?:all|each|every|the) (?:image|images|square|squares|tile|tiles)\b|select all images|which of these|pick each image|contains a \w+/i;
 
 const MOTION_TEXT =
-  /(?:shape|object|item) that (?:grows|moves|animates|changes|shrinks)|click on the (?:moving|growing) (?:shape|object|item)|please click on the shape/i;
+  /(?:shape|object|item|icon) that (?:grows|moves|animates|changes|shrinks)|click on the (?:moving|growing) (?:shape|object|item|icon)|please click on the shape|different pattern of (?:movement|motion)|icon.*(?:moves|rotates|spins|pulses)/i;
 
 const SLIDER_TEXT =
   /(?:slide|drag|swipe|move).{0,60}(?:slider|puzzle|piece|handle|arrow|element|shape)|drag the (?:element|piece|shape|object)|complete the (?:puzzle|slider)/i;
+
+// hCaptcha pair-drag: "drag the two characters to their matching pair".
+// Require a drag verb so ordinary page copy ("matching pair of shoes") and a
+// bare "matching pair" cannot hijack a checkbox/Turnstile stage.
+const PAIR_DRAG_TEXT =
+  /drag.{0,60}(?:matching|pair|character|characters)/i;
 
 const TEXT_CAPTCHA_TEXT =
   /(?:type|enter|fill).{0,30}(?:characters|code|text|letters|numbers)|what (?:code|text|characters)/i;
@@ -151,6 +158,20 @@ export function classifyChallengeStage(metadata: any = {}) {
     if (MOTION_TEXT.test(text)) {
       stage = CAPTCHA_STAGES.MOTION;
       signal = "motion";
+      source = candidate;
+      break;
+    }
+
+    // Guard like the slider branch: an already detected provider stage
+    // (checkbox, Turnstile) wins over later host-page copy.
+    if (
+      (stage === CAPTCHA_STAGES.NONE ||
+        stage === CAPTCHA_STAGES.UNKNOWN ||
+        stage === CAPTCHA_STAGES.CHECKBOX) &&
+      PAIR_DRAG_TEXT.test(text)
+    ) {
+      stage = CAPTCHA_STAGES.PAIR_DRAG;
+      signal = "pair_drag";
       source = candidate;
       break;
     }
@@ -281,6 +302,7 @@ export function classifyChallengeStage(metadata: any = {}) {
       stage === CAPTCHA_STAGES.TURNSTILE ||
       stage === CAPTCHA_STAGES.MANAGED ||
       stage === CAPTCHA_STAGES.SLIDER ||
+      stage === CAPTCHA_STAGES.PAIR_DRAG ||
       stage === CAPTCHA_STAGES.MOTION,
     needsVision:
       stage === CAPTCHA_STAGES.IMAGE_GRID ||
@@ -317,6 +339,8 @@ export const CHECKBOX_SELECTORS = Object.freeze([
 
 export const VERIFY_BUTTON_SELECTORS = Object.freeze([
   "#recaptcha-verify-button",
+  ".button-submit:has-text('Next')",
+  ".button-submit:has-text('Verify')",
   ".button-submit",
   "button:has-text('Next')",
   "[role='button']:has-text('Next')",
@@ -328,6 +352,27 @@ export const VERIFY_BUTTON_SELECTORS = Object.freeze([
   "button[type='submit']",
   "input[type='submit']",
   "[data-callback]",
+]);
+
+/** Draggable pair sources / drop slots for pair_drag (hCaptcha character pairs). */
+export const PAIR_SOURCE_SELECTORS = Object.freeze([
+  "[draggable='true']",
+  "[data-draggable]",
+  ".draggable",
+  ".challenge-draggable",
+  ".drag-item",
+  "[class*='draggable']",
+  "[class*='drag-item']",
+]);
+
+export const PAIR_TARGET_SELECTORS = Object.freeze([
+  "[data-drop-target]",
+  "[data-drop]",
+  ".drop-target",
+  ".drop-zone",
+  ".slot",
+  "[class*='drop-target']",
+  "[class*='drop-zone']",
 ]);
 
 export const SLIDER_SELECTORS = Object.freeze([
@@ -875,7 +920,10 @@ export function extractDarkBlobs(image, options: any = {}) {
     return 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
   };
   const isDark = (index) =>
-    data[index * 4 + 3] >= 128 && lumaAt(index) <= maxLuma;
+    data[index * 4 + 3] >= 128 &&
+    (Number.isFinite(Number(options.minLuma))
+      ? lumaAt(index) >= Number(options.minLuma)
+      : lumaAt(index) <= maxLuma);
 
   for (let y = y0; y < y1; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -989,6 +1037,37 @@ export function findGrowingRegion(firstImage, secondImage, options: any = {}) {
 }
 
 /**
+ * Motion by movement, not growth: rotating stars keep constant dark area,
+ * so pick the blob whose centroid moved most between frames.
+ */
+export function pickMovedBlob(first, second, options: any = {}) {
+  const earlier = Array.isArray(first) ? first : [];
+  const later = Array.isArray(second) ? second : [];
+  const minMove = Number.isFinite(Number(options.minMove)) ? Number(options.minMove) : 6;
+  let best = null;
+  for (const blob of later) {
+    let nearest = null, nearestDist = Infinity;
+    for (const prev of earlier) {
+      const d = Math.hypot(blob.cx - prev.cx, blob.cy - prev.cy);
+      if (d < nearestDist) { nearestDist = d; nearest = prev; }
+    }
+    if (!nearest || nearestDist > Math.max(28, Math.max(blob.width, blob.height) * 1.4)) continue;
+    const move = Math.hypot(blob.cx - nearest.cx, blob.cy - nearest.cy);
+    if (move < minMove) continue;
+    if (!best || move > best.move) best = { ...blob, move, score: move };
+  }
+  return best ? { ...best, confidence: 0.6 } : null;
+}
+
+export function findMovingRegion(firstImage, secondImage, options: any = {}) {
+  return pickMovedBlob(
+    extractDarkBlobs(firstImage, options),
+    extractDarkBlobs(secondImage, options),
+    options,
+  );
+}
+
+/**
  * Drag-to-fit: a filled piece (high density) and a hollow slot (low density)
  * of similar size, far enough apart to drag between.
  */
@@ -1022,6 +1101,103 @@ export function pickDragFitPair(blobs, options: any = {}) {
     }
   }
   return best;
+}
+
+/**
+ * Canvas pair-drag: sources (upper) and slots (lower) share glyph shapes.
+ * Match blobs by normalized dark-mask IoU; greedy, best first.
+ */
+export function blobGrabPoint(image, blob, options: any = {}) {
+  const { width, data } = image;
+  const on = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= image.height) return false;
+    const o = (y * width + x) * 4;
+    const luma = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    return data[o + 3] >= 128 &&
+      (Number.isFinite(Number(options.minLuma)) ? luma >= Number(options.minLuma) : luma <= 110);
+  };
+  // The blob centroid can land on the box outline; the glyph interior is the
+  // densest 9x9 window, and that is where the canvas listens for a grab.
+  let best = { x: blob.cx, y: blob.cy, score: -1 };
+  for (let y = blob.y; y < blob.y + blob.height; y += 2) {
+    for (let x = blob.x; x < blob.x + blob.width; x += 2) {
+      let score = 0;
+      for (let dy = -4; dy <= 4; dy += 2)
+        for (let dx = -4; dx <= 4; dx += 2) if (on(x + dx, y + dy)) score += 1;
+      if (score > best.score) best = { x, y, score };
+    }
+  }
+  return { x: best.x, y: best.y };
+}
+
+export function pairDragBlobs(image, options: any = {}) {
+  const darkPairs = pairDragBlobsPolarity(image, options);
+  if (darkPairs.length) return darkPairs;
+  return pairDragBlobsPolarity(image, { ...options, minLuma: 175 });
+}
+
+function pairDragBlobsPolarity(image, options: any = {}) {
+  const blobs = extractDarkBlobs(image, options);
+  if (blobs.length < 4) return [];
+  const { width, height, data } = image;
+  const dark = (x, y) => {
+    const o = (y * width + x) * 4;
+    const luma = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    return data[o + 3] >= 128 &&
+      (Number.isFinite(Number(options.minLuma)) ? luma >= Number(options.minLuma) : luma <= 110);
+  };
+  const mask = (blob) => {
+    const grid = new Array(16 * 16).fill(false);
+    for (let gy = 0; gy < 16; gy += 1) {
+      for (let gx = 0; gx < 16; gx += 1) {
+        const x0 = Math.floor(blob.x + (gx / 16) * blob.width);
+        const x1 = Math.max(x0 + 1, Math.floor(blob.x + ((gx + 1) / 16) * blob.width));
+        const y0 = Math.floor(blob.y + (gy / 16) * blob.height);
+        const y1 = Math.max(y0 + 1, Math.floor(blob.y + ((gy + 1) / 16) * blob.height));
+        let any = false;
+        for (let y = y0; y < y1 && !any; y += 1)
+          for (let x = x0; x < x1; x += 1) if (dark(x, y)) { any = true; break; }
+        grid[gy * 16 + gx] = any;
+      }
+    }
+    return grid;
+  };
+  const iou = (a, b) => {
+    let inter = 0, union = 0;
+    for (let i = 0; i < 256; i += 1) { if (a[i] && b[i]) inter += 1; if (a[i] || b[i]) union += 1; }
+    return union ? inter / union : 0;
+  };
+  // Split sources from slots at the largest horizontal gap in blob centroids:
+  // hCaptcha's pair-drag puts sources in a left panel and slots in the play
+  // area to the right, so a vertical split pairs sources with the wrong row.
+  const sorted = [...blobs].sort((a, b) => a.cx - b.cx);
+  // The two sources share the left panel and the slots the right play area,
+  // but the largest centroid gap can sit between the two sources themselves.
+  // So take the largest gap that still leaves >= 2 blobs on both sides.
+  let splitX = width * 0.3;
+  let largestGap = 0;
+  for (let i = 0; i + 1 < sorted.length; i += 1) {
+    if (i + 1 < 2 || sorted.length - (i + 1) < 2) continue;
+    const gap = sorted[i + 1].cx - sorted[i].cx;
+    if (gap > largestGap && gap >= 16) { largestGap = gap; splitX = (sorted[i].cx + sorted[i + 1].cx) / 2; }
+  }
+  const sources = blobs.filter((b) => b.cx < splitX && b.width >= 12 && b.height >= 12);
+  const targets = blobs.filter((b) => b.cx >= splitX && b.width >= 12 && b.height >= 12);
+  // hCaptcha sometimes puts the source panel on the right; swap when the
+  // left side cannot hold two sources.
+  const [fromList, toList] =
+    sources.length >= 2 && targets.length >= 2 ? [sources, targets] : [targets, sources];
+  if (fromList.length < 2 || toList.length < 2) return [];
+  const scored = [];
+  for (const s of fromList) for (const t of toList) scored.push({ s, t, score: iou(mask(s), mask(t)) });
+  scored.sort((a, b) => b.score - a.score);
+  const usedS = new Set(), usedT = new Set(), pairs = [];
+  for (const { s, t, score } of scored) {
+    if (score < 0.2 || usedS.has(s) || usedT.has(t)) continue;
+    usedS.add(s); usedT.add(t); pairs.push({ from: s, to: t, score });
+    if (pairs.length === Math.min(fromList.length, toList.length)) break;
+  }
+  return pairs.length >= 2 ? pairs : [];
 }
 
 export function blobToPageBounds(blob, image, cssBox, pad = 10) {
@@ -1079,6 +1255,12 @@ export function nextSolveAction(classification, attemptIndex = 0) {
         action: "drag_slider",
         waitMs: 2_000,
         description: "Drag the slider/puzzle handle",
+      };
+    case CAPTCHA_STAGES.PAIR_DRAG:
+      return {
+        action: "drag_pairs",
+        waitMs: 2_500,
+        description: "Drag each character to its matching pair slot",
       };
     case CAPTCHA_STAGES.IMAGE_GRID:
       return {

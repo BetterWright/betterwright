@@ -51,6 +51,8 @@ async function startFixtureServer() {
     else if (url.pathname === "/grid-chrome") file = "grid-chrome.html";
     else if (url.pathname === "/motion") file = "motion.html";
     else if (url.pathname === "/drag") file = "drag.html";
+    else if (url.pathname === "/pair-drag") file = "pair-drag.html";
+    else if (url.pathname === "/pair-drag-iframe") file = "pair-drag-iframe.html";
     else if (url.pathname === "/managed") file = "managed.html";
     else if (url.pathname === "/submit-decoy") file = "submit-decoy.html";
     else if (url.pathname === "/skip-verify") file = "skip-verify.html";
@@ -551,6 +553,59 @@ test(
         assert.equal(result.result.solved.status, "ready");
         assert.equal(result.result.solved.cleared, true);
         assert.match(result.result.token, /^bw_drag_token_/);
+      });
+    } finally {
+      await server.close();
+    }
+  },
+);
+
+test(
+  "captcha.solve drags each character to its matching pair",
+  opts,
+  async () => {
+    const server = await startFixtureServer();
+    try {
+      await withBrowser(async (bw) => {
+        const result = await bw.run(`
+          await page.goto(${JSON.stringify(`${server.base}/pair-drag`)}, { waitUntil: "domcontentloaded" });
+          const solved = await captcha.solve({ timeout: 25_000, maxStages: 3 });
+          const token = await page.locator('[name="bw-captcha-response"]').inputValue();
+          return { solved, token };
+        `);
+        assert.equal(result.ok, true, result.error);
+        assert.equal(result.result.solved.status, "ready");
+        assert.equal(result.result.solved.cleared, true);
+        assert.ok(
+          result.result.solved.attempts.some((attempt) => attempt.action === "drag_pairs"),
+        );
+        assert.match(result.result.token, /^bw_pair_token_/);
+      });
+    } finally {
+      await server.close();
+    }
+  },
+);
+
+test(
+  "captcha.solve drags pairs inside an offset iframe",
+  opts,
+  async () => {
+    const server = await startFixtureServer();
+    try {
+      await withBrowser(async (bw) => {
+        const result = await bw.run(`
+          await page.goto(${JSON.stringify(`${server.base}/pair-drag-iframe`)}, { waitUntil: "domcontentloaded" });
+          const frame = page.frames().find((f) => f !== page.mainFrame());
+          await frame.waitForLoadState("domcontentloaded");
+          const solved = await captcha.solve({ timeout: 25_000, maxStages: 3 });
+          const token = await frame.locator('[name="bw-captcha-response"]').inputValue();
+          return { solved, token };
+        `);
+        assert.equal(result.ok, true, result.error);
+        assert.equal(result.result.solved.status, "ready");
+        assert.equal(result.result.solved.cleared, true);
+        assert.match(result.result.token, /^bw_pair_token_/);
       });
     } finally {
       await server.close();

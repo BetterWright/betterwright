@@ -21,6 +21,8 @@ import {
   maxAutoStages,
   nextSolveAction,
   parseTileIndexes,
+  pairDragBlobs,
+  pickMovedBlob,
   pickBestTileSet,
   pickDragFitPair,
   pickGrowingBlob,
@@ -192,6 +194,38 @@ test("classifies hCaptcha drag-to-fit copy as a slider from a challenge frame", 
   assert.equal(result.stage, CAPTCHA_STAGES.SLIDER);
   assert.equal(result.provider, "hcaptcha");
   assert.equal(result.autoSolvable, true);
+});
+
+test("classifies hCaptcha pair-drag copy, not as a single slider", () => {
+  const result = classifyChallengeStage({
+    main: { url: "https://welib.gl/verify_captcha" },
+    frames: [
+      {
+        url:
+          "https://newassets.hcaptcha.com/captcha/v1/build/static/hcaptcha.html#frame=challenge",
+        text: "Drag the two characters to their matching pair",
+      },
+    ],
+  });
+  assert.equal(result.stage, CAPTCHA_STAGES.PAIR_DRAG);
+  assert.equal(result.provider, "hcaptcha");
+  assert.equal(result.autoSolvable, true);
+  assert.equal(result.needsVision, false);
+  assert.equal(nextSolveAction(result).action, "drag_pairs");
+});
+
+test("pair-drag requires a drag verb and does not hijack provider stages", () => {
+  assert.notEqual(
+    classifyChallengeStage({ url: "https://example.com/shoes", text: "A matching pair of shoes" }).stage,
+    CAPTCHA_STAGES.PAIR_DRAG,
+  );
+  const turnstile = classifyChallengeStage({
+    frames: [
+      { url: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/if/ov2/av0", text: "Verify you are human" },
+    ],
+    main: { url: "https://example.com", text: "Drag the two characters to their matching pair" },
+  });
+  assert.equal(turnstile.stage, CAPTCHA_STAGES.TURNSTILE);
 });
 
 test("unlabeled hCaptcha challenge frames still classify as image grid", () => {
@@ -577,6 +611,40 @@ test("pickGrowingBlob ignores decoys that stay the same size", () => {
   const blobs = extractDarkBlobs(frame);
   assert.equal(blobs.length, 1);
   assert.equal(pickGrowingBlob(blobs, blobs), null);
+});
+
+test("pickMovedBlob picks the blob whose centroid moved most", () => {
+  const first = [{ x: 10, y: 10, width: 20, height: 20, count: 100, cx: 20, cy: 20 }, { x: 80, y: 10, width: 20, height: 20, count: 100, cx: 90, cy: 20 }];
+  const second = [{ x: 10, y: 10, width: 20, height: 20, count: 100, cx: 20, cy: 20 }, { x: 96, y: 10, width: 20, height: 20, count: 100, cx: 106, cy: 20 }];
+  const moved = pickMovedBlob(first, second);
+  assert.equal(moved.cx, 106);
+  assert.equal(moved.move, 16);
+});
+
+test("pairDragBlobs splits rows at the largest centroid gap", () => {
+  const width = 200, height = 300;
+  const data = new Array(width * height * 4).fill(255);
+  const dark = (x, y) => { const o = (y * width + x) * 4; data[o] = 20; data[o + 1] = 20; data[o + 2] = 20; data[o + 3] = 255; };
+  const rect = (x, y, w, h) => { for (let yy = y; yy < y + h; yy += 1) for (let xx = x; xx < x + w; xx += 1) dark(xx, yy); };
+  const drawK = (x, y) => { rect(x, y, 6, 40); rect(x + 6, y, 16, 8); rect(x + 6, y + 32, 16, 8); };
+  const draw7 = (x, y) => { rect(x, y, 34, 8); rect(x + 22, y + 8, 6, 32); };
+  // Sources at y 200 (below the old 0.55 split), slots at y 260 — gap split must still pair them.
+  drawK(30, 200); draw7(110, 200); draw7(30, 260); drawK(110, 260);
+  const pairs = pairDragBlobs({ width, height, data });
+  assert.equal(pairs.length, 2);
+});
+
+test("pairDragBlobs matches canvas glyphs by shape across rows", () => {
+  const width = 200, height = 200;
+  const data = new Array(width * height * 4).fill(255);
+  const dark = (x, y) => { const o = (y * width + x) * 4; data[o] = 20; data[o + 1] = 20; data[o + 2] = 20; data[o + 3] = 255; };
+  const rect = (x, y, w, h) => { for (let yy = y; yy < y + h; yy += 1) for (let xx = x; xx < x + w; xx += 1) dark(xx, yy); };
+  const drawK = (x, y) => { rect(x, y, 6, 40); rect(x + 6, y, 16, 8); rect(x + 6, y + 32, 16, 8); };
+  const draw7 = (x, y) => { rect(x, y, 34, 8); rect(x + 22, y + 8, 6, 32); };
+  drawK(30, 30); draw7(110, 30); draw7(30, 130); drawK(110, 130);
+  const pairs = pairDragBlobs({ width, height, data });
+  assert.equal(pairs.length, 2);
+  assert.ok(pairs.every((p) => p.score > 0.5));
 });
 
 test("pickDragFitPair sends the filled piece to the hollow slot", () => {

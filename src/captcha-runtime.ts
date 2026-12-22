@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import type { Frame, Locator, Page, PageScreenshotOptions } from "playwright-core";
 import {
+  blobGrabPoint,
   blobToPageBounds,
   buildSolveResult,
   CAPTCHA_SOLVE_STATUSES,
@@ -14,14 +15,19 @@ import {
   clusterSimilarBoxes,
   extractDarkBlobs,
   findGrowingRegion,
+  findMovingRegion,
   gridFromTiles,
   IMAGE_TILE_SELECTORS,
   isCaptchaChromeLabel,
   isCaptchaSkipSubmitLabel,
+  isCaptchaVerifySubmitLabel,
   isCaptchaVerifySubmitReady,
   MOTION_CONFIRM_SELECTORS,
   maxAutoStages,
   nextSolveAction,
+  pairDragBlobs,
+  PAIR_SOURCE_SELECTORS,
+  PAIR_TARGET_SELECTORS,
   parseTileIndexes,
   pickBestTileSet,
   pickDragFitPair,
@@ -49,6 +55,7 @@ export interface CaptchaSession extends Pick<ChallengeSession, "artifacts"> {
     label: string | null;
   }>;
   captchaGrid: { url: string; signature: string } | null;
+  lastCaptchaArtifact?: unknown;
 }
 
 interface CaptchaRuntimeDeps<Session> {
@@ -833,6 +840,17 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     }
     return best;
   }
+  function bestMovedFromSamples(samples, options) {
+    let best = null;
+    for (let i = 0; i < samples.length; i += 1) {
+      for (let j = i + 1; j < samples.length; j += 1) {
+        const moved = findMovingRegion(samples[i].image, samples[j].image, options);
+        if (!moved) continue;
+        if (!best || moved.move > best.moved.move) best = { moved, sample: samples[j] };
+      }
+    }
+    return best;
+  }
 
   async function locateGrowingRegion(page: Page, session: Session, provider) {
     const scopes = [...candidateFrames(page, provider), page];
@@ -843,12 +861,23 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         const sample = await sampleCanvasRgba(scope);
         if (sample) samples.push(sample);
       }
-      const picked = bestGrownFromSamples(samples, { topInset: 0, bottomInset: 0 });
+      const picked = bestGrownFromSamples(samples, { topInset: 0, bottomInset: 0 }) ||
+        bestGrownFromSamples(samples, { topInset: 0, bottomInset: 0, minLuma: 175 });
       if (picked?.grown) {
         return {
           bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
           score: picked.grown.score,
           confidence: picked.grown.confidence,
+          source: "canvas",
+        };
+      }
+      const moved = bestMovedFromSamples(samples, { topInset: 0, bottomInset: 0 }) ||
+        bestMovedFromSamples(samples, { topInset: 0, bottomInset: 0, minLuma: 175 });
+      if (moved?.moved) {
+        return {
+          bounds: blobToPageBounds(moved.moved, moved.sample.image, moved.sample.box),
+          score: moved.moved.move,
+          confidence: moved.moved.confidence,
           source: "canvas",
         };
       }
@@ -869,13 +898,23 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       if (shot?.image) shots.push(shot);
     }
     const picked = bestGrownFromSamples(shots, { topInset: 0.12, bottomInset: 0.18 });
-    if (!picked?.grown) return null;
+    if (picked?.grown) {
+      return {
+        bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
+        score: picked.grown.score,
+        confidence: picked.grown.confidence,
+        source: "screenshot",
+        artifact: picked.sample.file,
+      };
+    }
+    const moved = bestMovedFromSamples(shots, { topInset: 0.12, bottomInset: 0.18 });
+    if (!moved?.moved) return null;
     return {
-      bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
-      score: picked.grown.score,
-      confidence: picked.grown.confidence,
+      bounds: blobToPageBounds(moved.moved, moved.sample.image, moved.sample.box),
+      score: moved.moved.move,
+      confidence: moved.moved.confidence,
       source: "screenshot",
-      artifact: picked.sample.file,
+      artifact: moved.sample.file,
     };
   }
 
@@ -889,6 +928,173 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     if (!found) return false;
     await humanClickBox(page, session, found.box, { leftBias: false });
     return true;
+  }
+
+  /**
+   * Collect (source, target) pairs for a pair-drag challenge in one scope.
+   * Sources are draggable character items; targets are drop slots. Pairs are
+   * matched by visible label text when the slot shows one, else by reading
+   * order (both rows sorted top-to-bottom, left-to-right).
+   */
+  async function collectPairDragPairs(page: Page, provider) {
+    const scopes = [...candidateFrames(page, provider), page];
+    for (const scope of scopes) {
+      const pairs = await scope
+        .evaluate(
+          ({ sourceSelectors, targetSelectors }) => {
+            const visible = (el) => {
+              const r = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return r.width >= 12 && r.height >= 12 && style.visibility !== "hidden" && style.display !== "none";
+            };
+            const center = (el) => {
+              const r = el.getBoundingClientRect();
+              return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), width: Math.round(r.width), height: Math.round(r.height) };
+            };
+            const label = (el) => (el.getAttribute("data-label") || el.textContent || "").trim();
+            const pick = (selectors) => {
+              const out = [];
+              for (const sel of selectors) {
+                for (const el of document.querySelectorAll(sel)) {
+                  if (visible(el) && !out.includes(el)) out.push(el);
+                }
+              }
+              return out;
+            };
+            const sources = pick(sourceSelectors).filter((el) => label(el).length >= 1 && label(el).length <= 3);
+            if (sources.length < 2) return [];
+            let targets = pick(targetSelectors).filter((el) => !sources.includes(el));
+            // Slots may carry the character faintly as text; fall back to any
+            // visible element labelled like a source that is not a source.
+            if (targets.length < sources.length) {
+              const want = new Set(sources.map(label));
+              for (const el of document.querySelectorAll("div,span,li")) {
+                if (!sources.includes(el) && !targets.includes(el) && visible(el) && want.has(label(el)) && label(el).length <= 3) targets.push(el);
+              }
+            }
+            if (targets.length < 2) return [];
+            // Reserve label matches first so two sources cannot share one
+            // slot; unmatched sources then take only unused targets.
+            const byLabel = new Map();
+            for (const t of targets) { const l = label(t); if (l && !byLabel.has(l)) byLabel.set(l, t); }
+            const readOrder = (els) => [...els].sort((a, b) => {
+              const ra = a.getBoundingClientRect(); const rb = b.getBoundingClientRect();
+              if (Math.abs(ra.top - rb.top) > 12) return ra.top - rb.top;
+              return ra.left - rb.left;
+            });
+            const orderedSources = readOrder(sources);
+            const orderedTargets = readOrder(targets);
+            const used = new Set();
+            const assigned = new Map();
+            for (const s of orderedSources) {
+              const t = byLabel.get(label(s));
+              if (t && !used.has(t)) { assigned.set(s, t); used.add(t); }
+            }
+            const freeTargets = orderedTargets.filter((t) => !used.has(t));
+            let freeIndex = 0;
+            for (const s of orderedSources) {
+              if (assigned.has(s) || freeIndex >= freeTargets.length) continue;
+              assigned.set(s, freeTargets[freeIndex]);
+              freeIndex += 1;
+            }
+            return orderedSources.filter((s) => assigned.has(s)).map((s) => ({
+              from: center(s),
+              to: center(assigned.get(s)),
+              label: label(s),
+            }));
+          },
+          { sourceSelectors: PAIR_SOURCE_SELECTORS, targetSelectors: PAIR_TARGET_SELECTORS },
+        )
+        .catch(() => []);
+      // Rects from a child frame are relative to that frame's viewport; shift
+      // them by the iframe element's page position before page.mouse drags.
+      if (pairs?.length >= 2 && scope !== page) {
+        const frameScope = scope as Frame;
+        const element = await frameScope.frameElement().catch(() => null);
+        if (element) {
+          const frameBox = await element.boundingBox().catch(() => null);
+          await element.dispose().catch(() => {});
+          if (frameBox) {
+            for (const pair of pairs) {
+              pair.from = { ...pair.from, x: pair.from.x + Math.round(frameBox.x), y: pair.from.y + Math.round(frameBox.y) };
+              pair.to = { ...pair.to, x: pair.to.x + Math.round(frameBox.x), y: pair.to.y + Math.round(frameBox.y) };
+            }
+          }
+        }
+      }
+      if (pairs?.length >= 2) return pairs;
+    }
+    return [];
+  }
+
+  async function dragPairsOnPage(page: Page, session: Session, provider) {
+    const pairs = await collectPairDragPairs(page, provider);
+    if (!pairs.length) return { ok: false, reason: "pair_drag_not_found" };
+    for (const pair of pairs) {
+      await movePointer(page.mouse, session.cursor, { x: pair.from.x, y: pair.from.y }, { stepDivisor: 8 });
+      await hostDelay(90 + Math.random() * 120);
+      await page.mouse.down();
+      await hostDelay(70 + Math.random() * 90);
+      await movePointer(page.mouse, session.cursor, { x: pair.to.x, y: pair.to.y }, {
+        stepDivisor: Math.max(3, Math.hypot(pair.to.x - pair.from.x, pair.to.y - pair.from.y) / 22),
+      });
+      await hostDelay(80 + Math.random() * 100);
+      await page.mouse.up();
+      await hostDelay(250 + Math.random() * 200);
+    }
+    return { ok: true, pairs, target: "pair_drag" };
+  }
+
+  async function dragCanvasPairsOnPage(page: Page, session: Session, provider) {
+    const scopes = [...candidateFrames(page, provider), page];
+    for (const scope of scopes) {
+      const sample = await sampleCanvasRgba(scope);
+      if (!sample) continue;
+      const pairs = pairDragBlobs(sample.image);
+      if (!pairs.length) continue;
+      for (const pair of pairs) {
+        const from = blobToPageBounds(pair.from, sample.image, sample.box, 4);
+        const to = blobToPageBounds(pair.to, sample.image, sample.box, 4);
+        // The "Move" pill is the dark handle above the box; grab its
+        // bounding-box center in the blob's top rows.
+        const pillRows = Math.min(20, pair.from.height);
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (let y = pair.from.y; y < pair.from.y + pillRows; y += 1) {
+          for (let x = pair.from.x; x < pair.from.x + pair.from.width; x += 1) {
+            const o = (y * sample.image.width + x) * 4;
+            const luma = 0.299 * sample.image.data[o] + 0.587 * sample.image.data[o + 1] + 0.114 * sample.image.data[o + 2];
+            if (sample.image.data[o + 3] >= 128 && luma <= 110) {
+              minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+              minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            }
+          }
+        }
+        const grab = minX !== Infinity
+          ? { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) }
+          : { x: pair.from.cx, y: pair.from.y + 8 };
+        const drop = blobGrabPoint(sample.image, pair.to, { minLuma: 175 });
+        const dropPage = {
+          x: Number(sample.box?.x) + drop.x * (Number(sample.box?.width) / sample.image.width),
+          y: Number(sample.box?.y) + drop.y * (Number(sample.box?.height) / sample.image.height),
+        };
+        const grabPage = {
+          x: Number(sample.box?.x) + grab.x * (Number(sample.box?.width) / sample.image.width),
+          y: Number(sample.box?.y) + grab.y * (Number(sample.box?.height) / sample.image.height),
+        };
+        await movePointer(page.mouse, session.cursor, grabPage, { stepDivisor: 8 });
+        await hostDelay(150 + Math.random() * 150);
+        await page.mouse.down();
+        await hostDelay(400 + Math.random() * 150);
+        await movePointer(page.mouse, session.cursor, dropPage, {
+          stepDivisor: Math.max(4, Math.hypot(dropPage.x - grabPage.x, dropPage.y - grabPage.y) / 12),
+        });
+        await hostDelay(300 + Math.random() * 150);
+        await page.mouse.up();
+        await hostDelay(250 + Math.random() * 200);
+      }
+      return { ok: true, pairs: pairs.length, target: "pair_drag_canvas" };
+    }
+    return { ok: false, reason: "pair_drag_canvas_not_found" };
   }
 
   async function dragFitOnPage(page: Page, session: Session, provider) {
@@ -1008,6 +1214,12 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
           leftBias: false,
         });
         return { ok: true, point, target: "verify" };
+      }
+      case "drag_pairs": {
+        const dom = await dragPairsOnPage(page, session, provider);
+        if (dom.ok) return dom;
+        const canvas = await dragCanvasPairsOnPage(page, session, provider);
+        return canvas.ok ? canvas : { ...dom, soft: true };
       }
       case "drag_slider": {
         const slider = await dragSliderOnPage(page, session, provider);
@@ -1130,6 +1342,7 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     let lastClassification = null;
     let lastChallenge = null;
     let lastArtifact = null;
+    let canvasVisionReturned = false;
     let lastTiles = null;
     let lastInstruction = null;
     let lastGrid = null;
@@ -1224,6 +1437,13 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         } else if (kind === "motion") {
           lastClassification = {
             stage: CAPTCHA_STAGES.MOTION,
+            provider: "generic",
+            autoSolvable: true,
+            needsVision: false,
+          };
+        } else if (kind === "pair_drag") {
+          lastClassification = {
+            stage: CAPTCHA_STAGES.PAIR_DRAG,
             provider: "generic",
             autoSolvable: true,
             needsVision: false,
@@ -1326,6 +1546,47 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       }
 
       let action = nextSolveAction(lastClassification, stageIndex);
+      // Canvas image-grids return no numbered tiles; host vision clicks
+      // regions manually, then a Next/Verify control appears. Click it
+      // here instead of re-capturing the same grid forever.
+      if (
+        lastClassification.stage === CAPTCHA_STAGES.IMAGE_GRID &&
+        !pendingTiles.length &&
+        (lastArtifact || session.lastCaptchaArtifact)
+      ) {
+        const frames = candidateFrames(page, lastClassification.provider);
+        const verify = await findVerifyControl(page, [...frames, page]);
+        if (verify && isCaptchaVerifySubmitLabel(verify.label)) {
+          await humanClickControl(page, session, verify.box, { leftBias: false });
+          attempts.push({
+            stageIndex,
+            stage: lastClassification.stage,
+            provider: lastClassification.provider,
+            action: "click_next",
+            description: "Click the Next/Verify control after vision region clicks",
+            ok: true,
+            reason: null,
+            atMs: Date.now() - started,
+          });
+          await hostDelay(1_600 + Math.random() * 900);
+          const after = await challengeStillPresent(page, lastClassification.provider);
+          if (!after.present) {
+            const provider =
+              Object.keys(after.metadata.tokens || {})[0] || lastClassification.provider;
+            return buildSolveResult({
+              status: CAPTCHA_SOLVE_STATUSES.READY,
+              requestId,
+              provider,
+              stage: lastClassification.stage,
+              token: after.metadata.tokens?.[provider] || null,
+              attempts,
+              cleared: true,
+              challenge: lastChallenge,
+            });
+          }
+          continue;
+        }
+      }
       if (lastClassification.stage === CAPTCHA_STAGES.MOTION) {
         const frames = candidateFrames(page, lastClassification.provider);
         const confirm = await findClickableInScopes(page, frames, [
@@ -1362,12 +1623,27 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         atMs: Date.now() - started,
       });
 
-      if (outcome.artifact) lastArtifact = outcome.artifact;
+      if (outcome.artifact) {
+        lastArtifact = outcome.artifact;
+        session.lastCaptchaArtifact = outcome.artifact;
+      }
       if (outcome.tiles) lastTiles = outcome.tiles;
       if (outcome.instruction) lastInstruction = outcome.instruction;
       if (outcome.grid) lastGrid = outcome.grid;
 
       if (outcome.needsVision) {
+        // Canvas image-grids have no numbered tiles: the caller clicks
+        // regions by vision, then Next/Verify appears. Loop once so the
+        // auto Next/Verify block above can fire in this same solve() call;
+        // only return if it still finds no control.
+        if (
+          lastClassification.stage === CAPTCHA_STAGES.IMAGE_GRID &&
+          !(lastTiles && lastTiles.length) &&
+          !canvasVisionReturned
+        ) {
+          canvasVisionReturned = true;
+          continue;
+        }
         return buildSolveResult({
           status: CAPTCHA_SOLVE_STATUSES.PROCESSING,
           requestId,
