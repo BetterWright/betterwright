@@ -1144,17 +1144,18 @@ function pairDragBlobsPolarity(image, options: any = {}) {
     for (let i = 0; i < 256; i += 1) { if (a[i] && b[i]) inter += 1; if (a[i] || b[i]) union += 1; }
     return union ? inter / union : 0;
   };
-  // Split sources from slots at the largest vertical gap in blob centroids
-  // (the play area sits below the prompt, so a fixed height fraction misses).
-  const sorted = [...blobs].sort((a, b) => a.cy - b.cy);
-  let splitY = height * 0.55;
+  // Split sources from slots at the largest horizontal gap in blob centroids:
+  // hCaptcha's pair-drag puts sources in a left panel and slots in the play
+  // area to the right, so a vertical split pairs sources with the wrong row.
+  const sorted = [...blobs].sort((a, b) => a.cx - b.cx);
+  let splitX = width * 0.3;
   let largestGap = 0;
   for (let i = 0; i + 1 < sorted.length; i += 1) {
-    const gap = sorted[i + 1].cy - sorted[i].cy;
-    if (gap > largestGap && gap >= 16) { largestGap = gap; splitY = (sorted[i].cy + sorted[i + 1].cy) / 2; }
+    const gap = sorted[i + 1].cx - sorted[i].cx;
+    if (gap > largestGap && gap >= 16) { largestGap = gap; splitX = (sorted[i].cx + sorted[i + 1].cx) / 2; }
   }
-  const sources = blobs.filter((b) => b.cy < splitY && b.width >= 12 && b.height >= 12);
-  const targets = blobs.filter((b) => b.cy >= splitY && b.width >= 12 && b.height >= 12);
+  const sources = blobs.filter((b) => b.cx < splitX && b.width >= 12 && b.height >= 12);
+  const targets = blobs.filter((b) => b.cx >= splitX && b.width >= 12 && b.height >= 12);
   if (sources.length < 2 || targets.length < 2) return [];
   const scored = [];
   for (const s of sources) for (const t of targets) scored.push({ s, t, score: iou(mask(s), mask(t)) });
