@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Pair-drag CAPTCHA fixture</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 40px; background: #f6f7f9; }
+    h2 { margin: 0 0 12px; font-size: 1rem; }
+    .row { display: flex; gap: 24px; margin-bottom: 24px; }
+    .draggable, .drop-target {
+      width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+      border-radius: 8px; font-weight: 700; font-size: 1.2rem; user-select: none;
+    }
+    .draggable { background: #2c3e50; color: #fff; cursor: grab; }
+    .drop-target { border: 2px dashed #2c3e50; color: #9aa7b4; background: #fff; }
+    .drop-target.filled { border-style: solid; color: #2c3e50; }
+  </style>
+</head>
+<body>
+  <div class="bw-captcha" data-bw-captcha="pair_drag" id="bw-captcha">
+    <h2 class="prompt-text">Drag the two characters to their matching pair</h2>
+    <div class="row" id="sources">
+      <div class="draggable" data-label="K">K</div>
+      <div class="draggable" data-label="7">7</div>
+    </div>
+    <div class="row" id="targets">
+      <div class="drop-target" data-drop-target data-label="7">7</div>
+      <div class="drop-target" data-drop-target data-label="K">K</div>
+    </div>
+  </div>
+  <input type="hidden" name="bw-captcha-response" id="bw-captcha-response" value="" />
+  <script>
+    let dragEl = null;
+    const placed = new Set();
+    document.querySelectorAll(".draggable").forEach((el) => {
+      el.addEventListener("mousedown", () => { dragEl = el; });
+    });
+    window.addEventListener("mouseup", (event) => {
+      if (!dragEl) return;
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".drop-target");
+      if (target && target.dataset.label === dragEl.dataset.label) {
+        target.classList.add("filled");
+        target.textContent = dragEl.textContent;
+        placed.add(dragEl.dataset.label);
+        if (placed.size === 2) {
+          document.getElementById("bw-captcha-response").value =
+            "bw_pair_token_" + Date.now().toString(36);
+          document.title = "Verified";
+        }
+      }
+      dragEl = null;
+    });
+  </script>
+</body>
+</html>

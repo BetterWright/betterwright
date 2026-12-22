@@ -22,6 +22,8 @@ import {
   MOTION_CONFIRM_SELECTORS,
   maxAutoStages,
   nextSolveAction,
+  PAIR_SOURCE_SELECTORS,
+  PAIR_TARGET_SELECTORS,
   parseTileIndexes,
   pickBestTileSet,
   pickDragFitPair,
@@ -891,6 +893,88 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     return true;
   }
 
+  /**
+   * Collect (source, target) pairs for a pair-drag challenge in one scope.
+   * Sources are draggable character items; targets are drop slots. Pairs are
+   * matched by visible label text when the slot shows one, else by reading
+   * order (both rows sorted top-to-bottom, left-to-right).
+   */
+  async function collectPairDragPairs(page: Page, provider) {
+    const scopes = [...candidateFrames(page, provider), page];
+    for (const scope of scopes) {
+      const pairs = await scope
+        .evaluate(
+          ({ sourceSelectors, targetSelectors }) => {
+            const visible = (el) => {
+              const r = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return r.width >= 12 && r.height >= 12 && style.visibility !== "hidden" && style.display !== "none";
+            };
+            const center = (el) => {
+              const r = el.getBoundingClientRect();
+              return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), width: Math.round(r.width), height: Math.round(r.height) };
+            };
+            const label = (el) => (el.getAttribute("data-label") || el.textContent || "").trim();
+            const pick = (selectors) => {
+              const out = [];
+              for (const sel of selectors) {
+                for (const el of document.querySelectorAll(sel)) {
+                  if (visible(el) && !out.includes(el)) out.push(el);
+                }
+              }
+              return out;
+            };
+            const sources = pick(sourceSelectors).filter((el) => label(el).length >= 1 && label(el).length <= 3);
+            if (sources.length < 2) return [];
+            let targets = pick(targetSelectors).filter((el) => !sources.includes(el));
+            // Slots may carry the character faintly as text; fall back to any
+            // visible element labelled like a source that is not a source.
+            if (targets.length < sources.length) {
+              const want = new Set(sources.map(label));
+              for (const el of document.querySelectorAll("div,span,li")) {
+                if (!sources.includes(el) && !targets.includes(el) && visible(el) && want.has(label(el)) && label(el).length <= 3) targets.push(el);
+              }
+            }
+            if (targets.length < 2) return [];
+            const byLabel = new Map();
+            for (const t of targets) { const l = label(t); if (l && !byLabel.has(l)) byLabel.set(l, t); }
+            const readOrder = (els) => [...els].sort((a, b) => {
+              const ra = a.getBoundingClientRect(); const rb = b.getBoundingClientRect();
+              if (Math.abs(ra.top - rb.top) > 12) return ra.top - rb.top;
+              return ra.left - rb.left;
+            });
+            const orderedTargets = readOrder(targets);
+            return readOrder(sources).map((s, i) => {
+              const target = byLabel.get(label(s)) || orderedTargets[i];
+              return target ? { from: center(s), to: center(target), label: label(s) } : null;
+            }).filter(Boolean);
+          },
+          { sourceSelectors: PAIR_SOURCE_SELECTORS, targetSelectors: PAIR_TARGET_SELECTORS },
+        )
+        .catch(() => []);
+      if (pairs?.length >= 2) return pairs;
+    }
+    return [];
+  }
+
+  async function dragPairsOnPage(page: Page, session: Session, provider) {
+    const pairs = await collectPairDragPairs(page, provider);
+    if (!pairs.length) return { ok: false, reason: "pair_drag_not_found" };
+    for (const pair of pairs) {
+      await movePointer(page.mouse, session.cursor, { x: pair.from.x, y: pair.from.y }, { stepDivisor: 8 });
+      await hostDelay(90 + Math.random() * 120);
+      await page.mouse.down();
+      await hostDelay(70 + Math.random() * 90);
+      await movePointer(page.mouse, session.cursor, { x: pair.to.x, y: pair.to.y }, {
+        stepDivisor: Math.max(3, Math.hypot(pair.to.x - pair.from.x, pair.to.y - pair.from.y) / 22),
+      });
+      await hostDelay(80 + Math.random() * 100);
+      await page.mouse.up();
+      await hostDelay(250 + Math.random() * 200);
+    }
+    return { ok: true, pairs, target: "pair_drag" };
+  }
+
   async function dragFitOnPage(page: Page, session: Session, provider) {
     const scopes = [...candidateFrames(page, provider), page];
     for (const scope of scopes) {
@@ -1008,6 +1092,10 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
           leftBias: false,
         });
         return { ok: true, point, target: "verify" };
+      }
+      case "drag_pairs": {
+        const dragged = await dragPairsOnPage(page, session, provider);
+        return dragged.ok ? dragged : { ...dragged, soft: true };
       }
       case "drag_slider": {
         const slider = await dragSliderOnPage(page, session, provider);
@@ -1224,6 +1312,13 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         } else if (kind === "motion") {
           lastClassification = {
             stage: CAPTCHA_STAGES.MOTION,
+            provider: "generic",
+            autoSolvable: true,
+            needsVision: false,
+          };
+        } else if (kind === "pair_drag") {
+          lastClassification = {
+            stage: CAPTCHA_STAGES.PAIR_DRAG,
             provider: "generic",
             autoSolvable: true,
             needsVision: false,

@@ -37,6 +37,7 @@ export const CAPTCHA_STAGES = Object.freeze({
   IMAGE_GRID: "image_grid",
   MOTION: "motion",
   SLIDER: "slider",
+  PAIR_DRAG: "pair_drag",
   TEXT: "text",
   INVISIBLE: "invisible",
   UNKNOWN: "unknown",
@@ -60,6 +61,11 @@ const MOTION_TEXT =
 
 const SLIDER_TEXT =
   /(?:slide|drag|swipe|move).{0,60}(?:slider|puzzle|piece|handle|arrow|element|shape)|drag the (?:element|piece|shape|object)|complete the (?:puzzle|slider)/i;
+
+// hCaptcha pair-drag: "drag the two characters to their matching pair".
+// Checked before SLIDER_TEXT so a multi-item drag is not flattened to one handle.
+const PAIR_DRAG_TEXT =
+  /drag (?:the )?(?:two|each|all|both).{0,60}(?:matching|pair|character|characters|to their|to the)|drag.{0,40}(?:characters|characters to)|matching pair/i;
 
 const TEXT_CAPTCHA_TEXT =
   /(?:type|enter|fill).{0,30}(?:characters|code|text|letters|numbers)|what (?:code|text|characters)/i;
@@ -151,6 +157,13 @@ export function classifyChallengeStage(metadata: any = {}) {
     if (MOTION_TEXT.test(text)) {
       stage = CAPTCHA_STAGES.MOTION;
       signal = "motion";
+      source = candidate;
+      break;
+    }
+
+    if (PAIR_DRAG_TEXT.test(text)) {
+      stage = CAPTCHA_STAGES.PAIR_DRAG;
+      signal = "pair_drag";
       source = candidate;
       break;
     }
@@ -281,6 +294,7 @@ export function classifyChallengeStage(metadata: any = {}) {
       stage === CAPTCHA_STAGES.TURNSTILE ||
       stage === CAPTCHA_STAGES.MANAGED ||
       stage === CAPTCHA_STAGES.SLIDER ||
+      stage === CAPTCHA_STAGES.PAIR_DRAG ||
       stage === CAPTCHA_STAGES.MOTION,
     needsVision:
       stage === CAPTCHA_STAGES.IMAGE_GRID ||
@@ -328,6 +342,27 @@ export const VERIFY_BUTTON_SELECTORS = Object.freeze([
   "button[type='submit']",
   "input[type='submit']",
   "[data-callback]",
+]);
+
+/** Draggable pair sources / drop slots for pair_drag (hCaptcha character pairs). */
+export const PAIR_SOURCE_SELECTORS = Object.freeze([
+  "[draggable='true']",
+  "[data-draggable]",
+  ".draggable",
+  ".challenge-draggable",
+  ".drag-item",
+  "[class*='draggable']",
+  "[class*='drag-item']",
+]);
+
+export const PAIR_TARGET_SELECTORS = Object.freeze([
+  "[data-drop-target]",
+  "[data-drop]",
+  ".drop-target",
+  ".drop-zone",
+  ".slot",
+  "[class*='drop-target']",
+  "[class*='drop-zone']",
 ]);
 
 export const SLIDER_SELECTORS = Object.freeze([
@@ -1079,6 +1114,12 @@ export function nextSolveAction(classification, attemptIndex = 0) {
         action: "drag_slider",
         waitMs: 2_000,
         description: "Drag the slider/puzzle handle",
+      };
+    case CAPTCHA_STAGES.PAIR_DRAG:
+      return {
+        action: "drag_pairs",
+        waitMs: 2_500,
+        description: "Drag each character to its matching pair slot",
       };
     case CAPTCHA_STAGES.IMAGE_GRID:
       return {

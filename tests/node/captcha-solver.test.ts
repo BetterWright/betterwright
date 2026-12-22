@@ -194,6 +194,24 @@ test("classifies hCaptcha drag-to-fit copy as a slider from a challenge frame", 
   assert.equal(result.autoSolvable, true);
 });
 
+test("classifies hCaptcha pair-drag copy, not as a single slider", () => {
+  const result = classifyChallengeStage({
+    main: { url: "https://welib.gl/verify_captcha" },
+    frames: [
+      {
+        url:
+          "https://newassets.hcaptcha.com/captcha/v1/build/static/hcaptcha.html#frame=challenge",
+        text: "Drag the two characters to their matching pair",
+      },
+    ],
+  });
+  assert.equal(result.stage, CAPTCHA_STAGES.PAIR_DRAG);
+  assert.equal(result.provider, "hcaptcha");
+  assert.equal(result.autoSolvable, true);
+  assert.equal(result.needsVision, false);
+  assert.equal(nextSolveAction(result).action, "drag_pairs");
+});
+
 test("unlabeled hCaptcha challenge frames still classify as image grid", () => {
   const result = classifyChallengeStage({
     frames: [
