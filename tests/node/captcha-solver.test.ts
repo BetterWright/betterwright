@@ -212,6 +212,20 @@ test("classifies hCaptcha pair-drag copy, not as a single slider", () => {
   assert.equal(nextSolveAction(result).action, "drag_pairs");
 });
 
+test("pair-drag requires a drag verb and does not hijack provider stages", () => {
+  assert.notEqual(
+    classifyChallengeStage({ url: "https://example.com/shoes", text: "A matching pair of shoes" }).stage,
+    CAPTCHA_STAGES.PAIR_DRAG,
+  );
+  const turnstile = classifyChallengeStage({
+    frames: [
+      { url: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/if/ov2/av0", text: "Verify you are human" },
+    ],
+    main: { url: "https://example.com", text: "Drag the two characters to their matching pair" },
+  });
+  assert.equal(turnstile.stage, CAPTCHA_STAGES.TURNSTILE);
+});
+
 test("unlabeled hCaptcha challenge frames still classify as image grid", () => {
   const result = classifyChallengeStage({
     frames: [

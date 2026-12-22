@@ -936,6 +936,8 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
               }
             }
             if (targets.length < 2) return [];
+            // Reserve label matches first so two sources cannot share one
+            // slot; unmatched sources then take only unused targets.
             const byLabel = new Map();
             for (const t of targets) { const l = label(t); if (l && !byLabel.has(l)) byLabel.set(l, t); }
             const readOrder = (els) => [...els].sort((a, b) => {
@@ -943,15 +945,46 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
               if (Math.abs(ra.top - rb.top) > 12) return ra.top - rb.top;
               return ra.left - rb.left;
             });
+            const orderedSources = readOrder(sources);
             const orderedTargets = readOrder(targets);
-            return readOrder(sources).map((s, i) => {
-              const target = byLabel.get(label(s)) || orderedTargets[i];
-              return target ? { from: center(s), to: center(target), label: label(s) } : null;
-            }).filter(Boolean);
+            const used = new Set();
+            const assigned = new Map();
+            for (const s of orderedSources) {
+              const t = byLabel.get(label(s));
+              if (t && !used.has(t)) { assigned.set(s, t); used.add(t); }
+            }
+            const freeTargets = orderedTargets.filter((t) => !used.has(t));
+            let freeIndex = 0;
+            for (const s of orderedSources) {
+              if (assigned.has(s) || freeIndex >= freeTargets.length) continue;
+              assigned.set(s, freeTargets[freeIndex]);
+              freeIndex += 1;
+            }
+            return orderedSources.filter((s) => assigned.has(s)).map((s) => ({
+              from: center(s),
+              to: center(assigned.get(s)),
+              label: label(s),
+            }));
           },
           { sourceSelectors: PAIR_SOURCE_SELECTORS, targetSelectors: PAIR_TARGET_SELECTORS },
         )
         .catch(() => []);
+      // Rects from a child frame are relative to that frame's viewport; shift
+      // them by the iframe element's page position before page.mouse drags.
+      if (pairs?.length >= 2 && scope !== page) {
+        const frameScope = scope as Frame;
+        const element = await frameScope.frameElement().catch(() => null);
+        if (element) {
+          const frameBox = await element.boundingBox().catch(() => null);
+          await element.dispose().catch(() => {});
+          if (frameBox) {
+            for (const pair of pairs) {
+              pair.from = { ...pair.from, x: pair.from.x + Math.round(frameBox.x), y: pair.from.y + Math.round(frameBox.y) };
+              pair.to = { ...pair.to, x: pair.to.x + Math.round(frameBox.x), y: pair.to.y + Math.round(frameBox.y) };
+            }
+          }
+        }
+      }
       if (pairs?.length >= 2) return pairs;
     }
     return [];

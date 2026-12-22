@@ -63,9 +63,10 @@ const SLIDER_TEXT =
   /(?:slide|drag|swipe|move).{0,60}(?:slider|puzzle|piece|handle|arrow|element|shape)|drag the (?:element|piece|shape|object)|complete the (?:puzzle|slider)/i;
 
 // hCaptcha pair-drag: "drag the two characters to their matching pair".
-// Checked before SLIDER_TEXT so a multi-item drag is not flattened to one handle.
+// Require a drag verb so ordinary page copy ("matching pair of shoes") and a
+// bare "matching pair" cannot hijack a checkbox/Turnstile stage.
 const PAIR_DRAG_TEXT =
-  /drag (?:the )?(?:two|each|all|both).{0,60}(?:matching|pair|character|characters|to their|to the)|drag.{0,40}(?:characters|characters to)|matching pair/i;
+  /drag.{0,60}(?:matching|pair|character|characters)/i;
 
 const TEXT_CAPTCHA_TEXT =
   /(?:type|enter|fill).{0,30}(?:characters|code|text|letters|numbers)|what (?:code|text|characters)/i;
@@ -161,7 +162,12 @@ export function classifyChallengeStage(metadata: any = {}) {
       break;
     }
 
-    if (PAIR_DRAG_TEXT.test(text)) {
+    // Guard like the slider branch: an already detected provider stage
+    // (checkbox, Turnstile) wins over later host-page copy.
+    if (
+      (stage === CAPTCHA_STAGES.NONE || stage === CAPTCHA_STAGES.UNKNOWN) &&
+      PAIR_DRAG_TEXT.test(text)
+    ) {
       stage = CAPTCHA_STAGES.PAIR_DRAG;
       signal = "pair_drag";
       source = candidate;
