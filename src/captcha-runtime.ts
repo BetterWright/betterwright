@@ -1079,9 +1079,9 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         await movePointer(page.mouse, session.cursor, grabPage, { stepDivisor: 8 });
         await hostDelay(150 + Math.random() * 150);
         await page.mouse.down();
-        await hostDelay(200 + Math.random() * 150);
+        await hostDelay(400 + Math.random() * 150);
         await movePointer(page.mouse, session.cursor, dropPage, {
-          stepDivisor: Math.max(3, Math.hypot(dropPage.x - grabPage.x, dropPage.y - grabPage.y) / 22),
+          stepDivisor: Math.max(4, Math.hypot(dropPage.x - grabPage.x, dropPage.y - grabPage.y) / 12),
         });
         await hostDelay(80 + Math.random() * 100);
         await page.mouse.up();
