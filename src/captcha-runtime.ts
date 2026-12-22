@@ -22,6 +22,7 @@ import {
   MOTION_CONFIRM_SELECTORS,
   maxAutoStages,
   nextSolveAction,
+  pairDragBlobs,
   PAIR_SOURCE_SELECTORS,
   PAIR_TARGET_SELECTORS,
   parseTileIndexes,
@@ -1008,6 +1009,32 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     return { ok: true, pairs, target: "pair_drag" };
   }
 
+  async function dragCanvasPairsOnPage(page: Page, session: Session, provider) {
+    const scopes = [...candidateFrames(page, provider), page];
+    for (const scope of scopes) {
+      const sample = await sampleCanvasRgba(scope);
+      if (!sample) continue;
+      const pairs = pairDragBlobs(sample.image);
+      if (!pairs.length) continue;
+      for (const pair of pairs) {
+        const from = blobToPageBounds(pair.from, sample.image, sample.box, 4);
+        const to = blobToPageBounds(pair.to, sample.image, sample.box, 4);
+        await movePointer(page.mouse, session.cursor, { x: from.cx, y: from.cy }, { stepDivisor: 8 });
+        await hostDelay(90 + Math.random() * 120);
+        await page.mouse.down();
+        await hostDelay(70 + Math.random() * 90);
+        await movePointer(page.mouse, session.cursor, { x: to.cx, y: to.cy }, {
+          stepDivisor: Math.max(3, Math.hypot(to.cx - from.cx, to.cy - from.cy) / 22),
+        });
+        await hostDelay(80 + Math.random() * 100);
+        await page.mouse.up();
+        await hostDelay(250 + Math.random() * 200);
+      }
+      return { ok: true, pairs: pairs.length, target: "pair_drag_canvas" };
+    }
+    return { ok: false, reason: "pair_drag_canvas_not_found" };
+  }
+
   async function dragFitOnPage(page: Page, session: Session, provider) {
     const scopes = [...candidateFrames(page, provider), page];
     for (const scope of scopes) {
@@ -1127,8 +1154,10 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         return { ok: true, point, target: "verify" };
       }
       case "drag_pairs": {
-        const dragged = await dragPairsOnPage(page, session, provider);
-        return dragged.ok ? dragged : { ...dragged, soft: true };
+        const dom = await dragPairsOnPage(page, session, provider);
+        if (dom.ok) return dom;
+        const canvas = await dragCanvasPairsOnPage(page, session, provider);
+        return canvas.ok ? canvas : { ...dom, soft: true };
       }
       case "drag_slider": {
         const slider = await dragSliderOnPage(page, session, provider);

@@ -21,6 +21,7 @@ import {
   maxAutoStages,
   nextSolveAction,
   parseTileIndexes,
+  pairDragBlobs,
   pickBestTileSet,
   pickDragFitPair,
   pickGrowingBlob,
@@ -609,6 +610,19 @@ test("pickGrowingBlob ignores decoys that stay the same size", () => {
   const blobs = extractDarkBlobs(frame);
   assert.equal(blobs.length, 1);
   assert.equal(pickGrowingBlob(blobs, blobs), null);
+});
+
+test("pairDragBlobs matches canvas glyphs by shape across rows", () => {
+  const width = 200, height = 200;
+  const data = new Array(width * height * 4).fill(255);
+  const dark = (x, y) => { const o = (y * width + x) * 4; data[o] = 20; data[o + 1] = 20; data[o + 2] = 20; data[o + 3] = 255; };
+  const rect = (x, y, w, h) => { for (let yy = y; yy < y + h; yy += 1) for (let xx = x; xx < x + w; xx += 1) dark(xx, yy); };
+  const drawK = (x, y) => { rect(x, y, 6, 40); rect(x + 6, y, 16, 8); rect(x + 6, y + 32, 16, 8); };
+  const draw7 = (x, y) => { rect(x, y, 34, 8); rect(x + 22, y + 8, 6, 32); };
+  drawK(30, 30); draw7(110, 30); draw7(30, 130); drawK(110, 130);
+  const pairs = pairDragBlobs({ width, height, data });
+  assert.equal(pairs.length, 2);
+  assert.ok(pairs.every((p) => p.score > 0.5));
 });
 
 test("pickDragFitPair sends the filled piece to the hollow slot", () => {

@@ -1065,6 +1065,55 @@ export function pickDragFitPair(blobs, options: any = {}) {
   return best;
 }
 
+/**
+ * Canvas pair-drag: sources (upper) and slots (lower) share glyph shapes.
+ * Match blobs by normalized dark-mask IoU; greedy, best first.
+ */
+export function pairDragBlobs(image, options: any = {}) {
+  const blobs = extractDarkBlobs(image, options);
+  if (blobs.length < 4) return [];
+  const { width, height, data } = image;
+  const dark = (x, y) => {
+    const o = (y * width + x) * 4;
+    return data[o + 3] >= 128 && 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2] <= 110;
+  };
+  const mask = (blob) => {
+    const grid = new Array(16 * 16).fill(false);
+    for (let gy = 0; gy < 16; gy += 1) {
+      for (let gx = 0; gx < 16; gx += 1) {
+        const x0 = Math.floor(blob.x + (gx / 16) * blob.width);
+        const x1 = Math.max(x0 + 1, Math.floor(blob.x + ((gx + 1) / 16) * blob.width));
+        const y0 = Math.floor(blob.y + (gy / 16) * blob.height);
+        const y1 = Math.max(y0 + 1, Math.floor(blob.y + ((gy + 1) / 16) * blob.height));
+        let any = false;
+        for (let y = y0; y < y1 && !any; y += 1)
+          for (let x = x0; x < x1; x += 1) if (dark(x, y)) { any = true; break; }
+        grid[gy * 16 + gx] = any;
+      }
+    }
+    return grid;
+  };
+  const iou = (a, b) => {
+    let inter = 0, union = 0;
+    for (let i = 0; i < 256; i += 1) { if (a[i] && b[i]) inter += 1; if (a[i] || b[i]) union += 1; }
+    return union ? inter / union : 0;
+  };
+  const splitY = height * 0.55;
+  const sources = blobs.filter((b) => b.cy < splitY && b.width >= 12 && b.height >= 12);
+  const targets = blobs.filter((b) => b.cy >= splitY && b.width >= 12 && b.height >= 12);
+  if (sources.length < 2 || targets.length < 2) return [];
+  const scored = [];
+  for (const s of sources) for (const t of targets) scored.push({ s, t, score: iou(mask(s), mask(t)) });
+  scored.sort((a, b) => b.score - a.score);
+  const usedS = new Set(), usedT = new Set(), pairs = [];
+  for (const { s, t, score } of scored) {
+    if (score < 0.35 || usedS.has(s) || usedT.has(t)) continue;
+    usedS.add(s); usedT.add(t); pairs.push({ from: s, to: t, score });
+    if (pairs.length === Math.min(sources.length, targets.length)) break;
+  }
+  return pairs.length >= 2 ? pairs : [];
+}
+
 export function blobToPageBounds(blob, image, cssBox, pad = 10) {
   const width = Math.max(1, Number(image?.width) || 1);
   const height = Math.max(1, Number(image?.height) || 1);
