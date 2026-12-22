@@ -1189,7 +1189,7 @@ function pairDragBlobsPolarity(image, options: any = {}) {
   scored.sort((a, b) => b.score - a.score);
   const usedS = new Set(), usedT = new Set(), pairs = [];
   for (const { s, t, score } of scored) {
-    if (score < 0.35 || usedS.has(s) || usedT.has(t)) continue;
+    if (score < 0.2 || usedS.has(s) || usedT.has(t)) continue;
     usedS.add(s); usedT.add(t); pairs.push({ from: s, to: t, score });
     if (pairs.length === Math.min(sources.length, targets.length)) break;
   }
