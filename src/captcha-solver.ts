@@ -165,7 +165,9 @@ export function classifyChallengeStage(metadata: any = {}) {
     // Guard like the slider branch: an already detected provider stage
     // (checkbox, Turnstile) wins over later host-page copy.
     if (
-      (stage === CAPTCHA_STAGES.NONE || stage === CAPTCHA_STAGES.UNKNOWN) &&
+      (stage === CAPTCHA_STAGES.NONE ||
+        stage === CAPTCHA_STAGES.UNKNOWN ||
+        stage === CAPTCHA_STAGES.CHECKBOX) &&
       PAIR_DRAG_TEXT.test(text)
     ) {
       stage = CAPTCHA_STAGES.PAIR_DRAG;
@@ -337,6 +339,8 @@ export const CHECKBOX_SELECTORS = Object.freeze([
 
 export const VERIFY_BUTTON_SELECTORS = Object.freeze([
   "#recaptcha-verify-button",
+  ".button-submit:has-text('Next')",
+  ".button-submit:has-text('Verify')",
   ".button-submit",
   "button:has-text('Next')",
   "[role='button']:has-text('Next')",
