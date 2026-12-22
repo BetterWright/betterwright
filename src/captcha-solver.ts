@@ -1030,6 +1030,37 @@ export function findGrowingRegion(firstImage, secondImage, options: any = {}) {
 }
 
 /**
+ * Motion by movement, not growth: rotating stars keep constant dark area,
+ * so pick the blob whose centroid moved most between frames.
+ */
+export function pickMovedBlob(first, second, options: any = {}) {
+  const earlier = Array.isArray(first) ? first : [];
+  const later = Array.isArray(second) ? second : [];
+  const minMove = Number.isFinite(Number(options.minMove)) ? Number(options.minMove) : 6;
+  let best = null;
+  for (const blob of later) {
+    let nearest = null, nearestDist = Infinity;
+    for (const prev of earlier) {
+      const d = Math.hypot(blob.cx - prev.cx, blob.cy - prev.cy);
+      if (d < nearestDist) { nearestDist = d; nearest = prev; }
+    }
+    if (!nearest || nearestDist > Math.max(28, Math.max(blob.width, blob.height) * 1.4)) continue;
+    const move = Math.hypot(blob.cx - nearest.cx, blob.cy - nearest.cy);
+    if (move < minMove) continue;
+    if (!best || move > best.move) best = { ...blob, move, score: move };
+  }
+  return best ? { ...best, confidence: 0.6 } : null;
+}
+
+export function findMovingRegion(firstImage, secondImage, options: any = {}) {
+  return pickMovedBlob(
+    extractDarkBlobs(firstImage, options),
+    extractDarkBlobs(secondImage, options),
+    options,
+  );
+}
+
+/**
  * Drag-to-fit: a filled piece (high density) and a hollow slot (low density)
  * of similar size, far enough apart to drag between.
  */
@@ -1098,7 +1129,15 @@ export function pairDragBlobs(image, options: any = {}) {
     for (let i = 0; i < 256; i += 1) { if (a[i] && b[i]) inter += 1; if (a[i] || b[i]) union += 1; }
     return union ? inter / union : 0;
   };
-  const splitY = height * 0.55;
+  // Split sources from slots at the largest vertical gap in blob centroids
+  // (the play area sits below the prompt, so a fixed height fraction misses).
+  const sorted = [...blobs].sort((a, b) => a.cy - b.cy);
+  let splitY = height * 0.55;
+  let largestGap = 0;
+  for (let i = 0; i + 1 < sorted.length; i += 1) {
+    const gap = sorted[i + 1].cy - sorted[i].cy;
+    if (gap > largestGap && gap >= 16) { largestGap = gap; splitY = (sorted[i].cy + sorted[i + 1].cy) / 2; }
+  }
   const sources = blobs.filter((b) => b.cy < splitY && b.width >= 12 && b.height >= 12);
   const targets = blobs.filter((b) => b.cy >= splitY && b.width >= 12 && b.height >= 12);
   if (sources.length < 2 || targets.length < 2) return [];

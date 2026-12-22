@@ -14,6 +14,7 @@ import {
   clusterSimilarBoxes,
   extractDarkBlobs,
   findGrowingRegion,
+  findMovingRegion,
   gridFromTiles,
   IMAGE_TILE_SELECTORS,
   isCaptchaChromeLabel,
@@ -836,6 +837,17 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     }
     return best;
   }
+  function bestMovedFromSamples(samples, options) {
+    let best = null;
+    for (let i = 0; i < samples.length; i += 1) {
+      for (let j = i + 1; j < samples.length; j += 1) {
+        const moved = findMovingRegion(samples[i].image, samples[j].image, options);
+        if (!moved) continue;
+        if (!best || moved.move > best.moved.move) best = { moved, sample: samples[j] };
+      }
+    }
+    return best;
+  }
 
   async function locateGrowingRegion(page: Page, session: Session, provider) {
     const scopes = [...candidateFrames(page, provider), page];
@@ -852,6 +864,15 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
           bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
           score: picked.grown.score,
           confidence: picked.grown.confidence,
+          source: "canvas",
+        };
+      }
+      const moved = bestMovedFromSamples(samples, { topInset: 0, bottomInset: 0 });
+      if (moved?.moved) {
+        return {
+          bounds: blobToPageBounds(moved.moved, moved.sample.image, moved.sample.box),
+          score: moved.moved.move,
+          confidence: moved.moved.confidence,
           source: "canvas",
         };
       }
@@ -872,13 +893,23 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       if (shot?.image) shots.push(shot);
     }
     const picked = bestGrownFromSamples(shots, { topInset: 0.12, bottomInset: 0.18 });
-    if (!picked?.grown) return null;
+    if (picked?.grown) {
+      return {
+        bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
+        score: picked.grown.score,
+        confidence: picked.grown.confidence,
+        source: "screenshot",
+        artifact: picked.sample.file,
+      };
+    }
+    const moved = bestMovedFromSamples(shots, { topInset: 0.12, bottomInset: 0.18 });
+    if (!moved?.moved) return null;
     return {
-      bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
-      score: picked.grown.score,
-      confidence: picked.grown.confidence,
+      bounds: blobToPageBounds(moved.moved, moved.sample.image, moved.sample.box),
+      score: moved.moved.move,
+      confidence: moved.moved.confidence,
       source: "screenshot",
-      artifact: picked.sample.file,
+      artifact: moved.sample.file,
     };
   }
 
