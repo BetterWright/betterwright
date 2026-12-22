@@ -1520,7 +1520,8 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       // here instead of re-capturing the same grid forever.
       if (
         lastClassification.stage === CAPTCHA_STAGES.IMAGE_GRID &&
-        !pendingTiles.length
+        !pendingTiles.length &&
+        lastArtifact
       ) {
         const frames = candidateFrames(page, lastClassification.provider);
         const verify = await findVerifyControl(page, [...frames, page]);
