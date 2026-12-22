@@ -860,7 +860,8 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         const sample = await sampleCanvasRgba(scope);
         if (sample) samples.push(sample);
       }
-      const picked = bestGrownFromSamples(samples, { topInset: 0, bottomInset: 0 });
+      const picked = bestGrownFromSamples(samples, { topInset: 0, bottomInset: 0 }) ||
+        bestGrownFromSamples(samples, { topInset: 0, bottomInset: 0, minLuma: 175 });
       if (picked?.grown) {
         return {
           bounds: blobToPageBounds(picked.grown, picked.sample.image, picked.sample.box),
@@ -869,7 +870,8 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
           source: "canvas",
         };
       }
-      const moved = bestMovedFromSamples(samples, { topInset: 0, bottomInset: 0 });
+      const moved = bestMovedFromSamples(samples, { topInset: 0, bottomInset: 0 }) ||
+        bestMovedFromSamples(samples, { topInset: 0, bottomInset: 0, minLuma: 175 });
       if (moved?.moved) {
         return {
           bounds: blobToPageBounds(moved.moved, moved.sample.image, moved.sample.box),
