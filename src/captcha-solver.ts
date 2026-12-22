@@ -57,7 +57,7 @@ const IMAGE_GRID_TEXT =
   /(?:please )?(?:click|select|choose|tap) (?:all|each|every|the) (?:image|images|square|squares|tile|tiles)\b|select all images|which of these|pick each image|contains a \w+/i;
 
 const MOTION_TEXT =
-  /(?:shape|object|item) that (?:grows|moves|animates|changes|shrinks)|click on the (?:moving|growing) (?:shape|object|item)|please click on the shape/i;
+  /(?:shape|object|item|icon) that (?:grows|moves|animates|changes|shrinks)|click on the (?:moving|growing) (?:shape|object|item|icon)|please click on the shape|different pattern of (?:movement|motion)|icon.*(?:moves|rotates|spins|pulses)/i;
 
 const SLIDER_TEXT =
   /(?:slide|drag|swipe|move).{0,60}(?:slider|puzzle|piece|handle|arrow|element|shape)|drag the (?:element|piece|shape|object)|complete the (?:puzzle|slider)/i;
