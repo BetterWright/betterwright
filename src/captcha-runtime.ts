@@ -1313,6 +1313,7 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
     let lastClassification = null;
     let lastChallenge = null;
     let lastArtifact = null;
+    let canvasVisionReturned = false;
     let lastTiles = null;
     let lastInstruction = null;
     let lastGrid = null;
@@ -1602,6 +1603,18 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       if (outcome.grid) lastGrid = outcome.grid;
 
       if (outcome.needsVision) {
+        // Canvas image-grids have no numbered tiles: the caller clicks
+        // regions by vision, then Next/Verify appears. Loop once so the
+        // auto Next/Verify block above can fire in this same solve() call;
+        // only return if it still finds no control.
+        if (
+          lastClassification.stage === CAPTCHA_STAGES.IMAGE_GRID &&
+          !(lastTiles && lastTiles.length) &&
+          !canvasVisionReturned
+        ) {
+          canvasVisionReturned = true;
+          continue;
+        }
         return buildSolveResult({
           status: CAPTCHA_SOLVE_STATUSES.PROCESSING,
           requestId,
