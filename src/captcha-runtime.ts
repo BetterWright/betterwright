@@ -1055,18 +1055,23 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       for (const pair of pairs) {
         const from = blobToPageBounds(pair.from, sample.image, sample.box, 4);
         const to = blobToPageBounds(pair.to, sample.image, sample.box, 4);
-        // The "Move" pill is the dark handle above the box; grab its centroid
-        // in the blob's top rows rather than guessing a y offset.
+        // The "Move" pill is the dark handle above the box; grab its
+        // bounding-box center in the blob's top rows.
         const pillRows = Math.min(20, pair.from.height);
-        let px = 0, py = 0, pn = 0;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (let y = pair.from.y; y < pair.from.y + pillRows; y += 1) {
           for (let x = pair.from.x; x < pair.from.x + pair.from.width; x += 1) {
             const o = (y * sample.image.width + x) * 4;
             const luma = 0.299 * sample.image.data[o] + 0.587 * sample.image.data[o + 1] + 0.114 * sample.image.data[o + 2];
-            if (sample.image.data[o + 3] >= 128 && luma <= 110) { px += x; py += y; pn += 1; }
+            if (sample.image.data[o + 3] >= 128 && luma <= 110) {
+              minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+              minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            }
           }
         }
-        const grab = pn ? { x: Math.round(px / pn), y: Math.round(py / pn) } : { x: pair.from.cx, y: pair.from.y + 8 };
+        const grab = minX !== Infinity
+          ? { x: Math.round((minX + maxX) / 2), y: Math.round((minY + maxY) / 2) }
+          : { x: pair.from.cx, y: pair.from.y + 8 };
         const drop = blobGrabPoint(sample.image, pair.to, { minLuma: 175 });
         const dropPage = {
           x: Number(sample.box?.x) + drop.x * (Number(sample.box?.width) / sample.image.width),
