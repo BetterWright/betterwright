@@ -1055,15 +1055,15 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       for (const pair of pairs) {
         const from = blobToPageBounds(pair.from, sample.image, sample.box, 4);
         const to = blobToPageBounds(pair.to, sample.image, sample.box, 4);
-        const grab = { x: pair.from.cx, y: pair.from.y + 4 };
+        const grab = { x: pair.from.cx, y: pair.from.y + 8 };
         const grabPage = {
           x: Number(sample.box?.x) + grab.x * (Number(sample.box?.width) / sample.image.width),
           y: Number(sample.box?.y) + grab.y * (Number(sample.box?.height) / sample.image.height),
         };
         await movePointer(page.mouse, session.cursor, grabPage, { stepDivisor: 8 });
-        await hostDelay(90 + Math.random() * 120);
+        await hostDelay(150 + Math.random() * 150);
         await page.mouse.down();
-        await hostDelay(70 + Math.random() * 90);
+        await hostDelay(200 + Math.random() * 150);
         await movePointer(page.mouse, session.cursor, { x: to.cx, y: to.cy }, {
           stepDivisor: Math.max(3, Math.hypot(to.cx - grabPage.x, to.cy - grabPage.y) / 22),
         });
