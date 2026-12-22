@@ -54,6 +54,7 @@ export interface CaptchaSession extends Pick<ChallengeSession, "artifacts"> {
     label: string | null;
   }>;
   captchaGrid: { url: string; signature: string } | null;
+  lastCaptchaArtifact?: unknown;
 }
 
 interface CaptchaRuntimeDeps<Session> {
@@ -1521,7 +1522,7 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       if (
         lastClassification.stage === CAPTCHA_STAGES.IMAGE_GRID &&
         !pendingTiles.length &&
-        lastArtifact
+        (lastArtifact || session.lastCaptchaArtifact)
       ) {
         const frames = candidateFrames(page, lastClassification.provider);
         const verify = await findVerifyControl(page, [...frames, page]);
@@ -1592,7 +1593,10 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
         atMs: Date.now() - started,
       });
 
-      if (outcome.artifact) lastArtifact = outcome.artifact;
+      if (outcome.artifact) {
+        lastArtifact = outcome.artifact;
+        session.lastCaptchaArtifact = outcome.artifact;
+      }
       if (outcome.tiles) lastTiles = outcome.tiles;
       if (outcome.instruction) lastInstruction = outcome.instruction;
       if (outcome.grid) lastGrid = outcome.grid;
