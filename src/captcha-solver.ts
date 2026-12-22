@@ -920,7 +920,10 @@ export function extractDarkBlobs(image, options: any = {}) {
     return 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
   };
   const isDark = (index) =>
-    data[index * 4 + 3] >= 128 && lumaAt(index) <= maxLuma;
+    data[index * 4 + 3] >= 128 &&
+    (Number.isFinite(Number(options.minLuma))
+      ? lumaAt(index) >= Number(options.minLuma)
+      : lumaAt(index) <= maxLuma);
 
   for (let y = y0; y < y1; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -1105,12 +1108,20 @@ export function pickDragFitPair(blobs, options: any = {}) {
  * Match blobs by normalized dark-mask IoU; greedy, best first.
  */
 export function pairDragBlobs(image, options: any = {}) {
+  const darkPairs = pairDragBlobsPolarity(image, options);
+  if (darkPairs.length) return darkPairs;
+  return pairDragBlobsPolarity(image, { ...options, minLuma: 175 });
+}
+
+function pairDragBlobsPolarity(image, options: any = {}) {
   const blobs = extractDarkBlobs(image, options);
   if (blobs.length < 4) return [];
   const { width, height, data } = image;
   const dark = (x, y) => {
     const o = (y * width + x) * 4;
-    return data[o + 3] >= 128 && 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2] <= 110;
+    const luma = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+    return data[o + 3] >= 128 &&
+      (Number.isFinite(Number(options.minLuma)) ? luma >= Number(options.minLuma) : luma <= 110);
   };
   const mask = (blob) => {
     const grid = new Array(16 * 16).fill(false);
