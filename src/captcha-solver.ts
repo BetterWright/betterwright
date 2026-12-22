@@ -1183,15 +1183,19 @@ function pairDragBlobsPolarity(image, options: any = {}) {
   }
   const sources = blobs.filter((b) => b.cx < splitX && b.width >= 12 && b.height >= 12);
   const targets = blobs.filter((b) => b.cx >= splitX && b.width >= 12 && b.height >= 12);
-  if (sources.length < 2 || targets.length < 2) return [];
+  // hCaptcha sometimes puts the source panel on the right; swap when the
+  // left side cannot hold two sources.
+  const [fromList, toList] =
+    sources.length >= 2 && targets.length >= 2 ? [sources, targets] : [targets, sources];
+  if (fromList.length < 2 || toList.length < 2) return [];
   const scored = [];
-  for (const s of sources) for (const t of targets) scored.push({ s, t, score: iou(mask(s), mask(t)) });
+  for (const s of fromList) for (const t of toList) scored.push({ s, t, score: iou(mask(s), mask(t)) });
   scored.sort((a, b) => b.score - a.score);
   const usedS = new Set(), usedT = new Set(), pairs = [];
   for (const { s, t, score } of scored) {
     if (score < 0.2 || usedS.has(s) || usedT.has(t)) continue;
     usedS.add(s); usedT.add(t); pairs.push({ from: s, to: t, score });
-    if (pairs.length === Math.min(sources.length, targets.length)) break;
+    if (pairs.length === Math.min(fromList.length, toList.length)) break;
   }
   return pairs.length >= 2 ? pairs : [];
 }
