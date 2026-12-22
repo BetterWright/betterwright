@@ -1055,7 +1055,7 @@ export function createCaptchaRuntime<Session extends CaptchaSession>({
       for (const pair of pairs) {
         const from = blobToPageBounds(pair.from, sample.image, sample.box, 4);
         const to = blobToPageBounds(pair.to, sample.image, sample.box, 4);
-        const grab = blobGrabPoint(sample.image, pair.from, { minLuma: 175 });
+        const grab = { x: pair.from.cx, y: pair.from.y + 4 };
         const grabPage = {
           x: Number(sample.box?.x) + grab.x * (Number(sample.box?.width) / sample.image.width),
           y: Number(sample.box?.y) + grab.y * (Number(sample.box?.height) / sample.image.height),
