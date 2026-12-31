@@ -13,6 +13,7 @@ import { defaultHome } from "./home.js";
 import { decodeLocalPlan, draftDirectory, GIB, type LocalPlan, localArtifactPath, localInstallArtifacts, localModel, localModelDraft, localPlanId, localRoot, modelDirectory, readLocalPlan, writeLocalJson } from "./local-ai.js";
 import { localRuntimeEnvironment, localRuntimeExecutable, verifyLocalArtifact, withLocalLock } from "./local-ai-install.js";
 import { localProcessInstance, localProcessIsGone } from "./local-ai-process.js";
+import { scriptRuntime } from "./runtime.js";
 import { isNumber, isString, type UntrustedValue, untrustedField } from "./untrusted-value.js";
 
 export const LOCAL_MODEL_ALIAS = "betterwright-local";
@@ -237,7 +238,7 @@ export async function ensureLocalService(plan: LocalPlan, home = defaultHome(), 
       const log = fs.openSync(logfile, "a", 0o600);
       logOffset = fs.fstatSync(log).size;
       try {
-        daemon = launch(process.execPath, [fileURLToPath(new URL("../bin/betterwright.js", import.meta.url)), "__local-ai", planId], {
+        daemon = launch(scriptRuntime(), [fileURLToPath(new URL("../bin/betterwright.js", import.meta.url)), "__local-ai", planId], {
           env: { ...process.env, BETTERWRIGHT_HOME: home }, detached: true, windowsHide: true, stdio: ["ignore", log, log],
         });
         daemon.on("error", error => { launchFailure = error.message; });

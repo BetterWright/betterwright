@@ -27,7 +27,7 @@ import {
   sessionName,
 } from "./daemon.js";
 import { profileLabel, resolveProfileName } from "./profile-name.js";
-import { bunInheritedExecArgv } from "./runtime.js";
+import { bunInheritedExecArgv, scriptRuntime } from "./runtime.js";
 import { isRecord, isString, type UntrustedValue, untrustedField } from "./untrusted-value.js";
 
 const CONNECT_TIMEOUT_MS = 1_000;
@@ -180,7 +180,7 @@ function spawnDaemon({ home, cliPath, config, profile }) {
     logFd = "ignore";
   }
   const child = spawn(
-    process.execPath,
+    scriptRuntime(),
     [...bunInheritedExecArgv(), cliPath, "__daemon"],
     {
       detached: true,

@@ -44,7 +44,7 @@ import { defaultLiveViewListen } from "./live-view.js";
 import { loadLiveViewConfig } from "./live-view-config.js";
 import { NetworkPolicy } from "./policy.js";
 import { profileDirFor, resolveProfileName } from "./profile-name.js";
-import { bunInheritedExecArgv, packageAddCommand } from "./runtime.js";
+import { bunInheritedExecArgv, packageAddCommand, scriptRuntime } from "./runtime.js";
 import { listSkills, skillHintsForPages } from "./skills.js";
 import {
   isBoolean,
@@ -724,7 +724,7 @@ export class BetterWright {
     }
 
     const child = spawn(
-      process.execPath,
+      scriptRuntime(),
       [...bunInheritedExecArgv(env), ...execArgv, WORKER_PATH],
       {
       cwd: process.versions.electron ? this._workerConfig().runtimeDir : path.dirname(WORKER_PATH),

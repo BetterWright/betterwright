@@ -9,6 +9,12 @@ Releases before 1.1.3 predate this file; their notes live on the
 
 ## [Unreleased]
 
+### Fixed
+
+- Hosts compiled into a single executable, such as pi-bolt, can start the
+  worker, session daemon, and local AI service. BetterWright now runs these
+  with Node from `PATH` instead of relaunching the host.
+
 ## [2.10.0] - 2026-12-21
 
 ### Added
