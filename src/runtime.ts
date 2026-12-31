@@ -88,9 +88,22 @@ function bunImportTarget(specifier) {
   }
 }
 
+/**
+ * Runtime for child scripts. A host compiled into a single executable reports
+ * itself as `process.execPath`, and spawning that restarts the host instead of
+ * running the script, so those hosts use Node from PATH. Electron can run
+ * scripts through its own binary.
+ */
+export function scriptRuntime(execPath = process.execPath) {
+  if (process.versions.electron) return execPath;
+  const name = execPath.split(/[\\/]/).pop() || "";
+  return /^(node|bun)/i.test(name) ? execPath : "node";
+}
+
 /** Extra execArgv Bun children need because they do not read NODE_OPTIONS. */
-export function bunInheritedExecArgv(env = process.env) {
-  if (!runtimeIsBun()) return [];
+export function bunInheritedExecArgv(env = process.env, execPath = process.execPath) {
+  // A Node child of a compiled Bun host reads NODE_OPTIONS itself.
+  if (!runtimeIsBun() || scriptRuntime(execPath) !== execPath) return [];
   const flags = importFlagsFromNodeOptions(env.NODE_OPTIONS || "");
   const mapped = [];
   for (let i = 0; i < flags.length; i++) {

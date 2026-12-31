@@ -15,6 +15,7 @@ import {
   runtimeIsBun,
   runtimeLabel,
   runtimeSupported,
+  scriptRuntime,
 } from "../../dist/src/runtime.js";
 
 function bunPreloadPath(fileUrl) {
@@ -52,6 +53,17 @@ test("bunInheritedExecArgv reads NODE_OPTIONS only on Bun", () => {
     "--import",
     bunPreloadPath(dummy),
   ]);
+});
+
+test("compiled hosts run child scripts with Node from PATH", () => {
+  assert.equal(scriptRuntime(), process.execPath);
+  for (const runtime of ["/usr/bin/node", "/opt/bun/bin/bun", "C:\\nodejs\\node.exe"]) {
+    assert.equal(scriptRuntime(runtime), runtime);
+  }
+  for (const host of ["/opt/pi-bolt/pi", "C:\\pi-bolt\\pi.exe"]) {
+    assert.equal(scriptRuntime(host), "node");
+    assert.deepEqual(bunInheritedExecArgv({ NODE_OPTIONS: "--import=file:///tmp/hook.mjs" }, host), []);
+  }
 });
 
 test("Bun can preload a NODE_OPTIONS file URL whose path contains a tilde", () => {
