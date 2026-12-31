@@ -217,7 +217,7 @@ Meta-commands (a line starting with `/`):
 | --- | --- |
 | `/help` | list the commands |
 | `/endpoint <url>` | switch to a custom OpenAI-compatible base URL |
-| `/models [source]` | list available ids, optionally limited to `openrouter`, `cerebras`, `ollama`, or `vllm` |
+| `/models [source]` | list available ids, optionally limited to `openrouter`, `cerebras`, `atlascloud`, `ollama`, or `vllm` |
 | `/model <id>` | switch model id; use `source/id` only to resolve a collision |
 | `/reasoning <level>` | change reasoning effort (`/effort` also works) |
 | `/headed` | show the browser window (`/headless` to hide it again) |
@@ -292,6 +292,7 @@ What bare-id discovery probes:
 | **MLX** | Always (default `http://127.0.0.1:8080/v1`; `MLX_BASE_URL`) |
 | **OpenRouter** | Only when `OPENROUTER_API_KEY` is set |
 | **Cerebras** | Only when `CEREBRAS_API_KEY` is set |
+| **Atlas Cloud** | Only when `ATLASCLOUD_API_KEY` is set |
 | **Native Claude / Codex / Grok / Gemini** | When the id's family prefix matches (`claude*`, `gpt*` / `o*`, `grok*`, `gemini*`) |
 
 Listing is separate from selection:
@@ -349,6 +350,10 @@ OPENROUTER_API_KEY=… betterwright exec "inspect example.com" \
 CEREBRAS_API_KEY=… betterwright exec "inspect example.com" \
   --model cerebras/qwen-3.8-27b
 
+# Atlas Cloud — OpenAI-compatible gateway; the id keeps its author/model slash
+ATLASCLOUD_API_KEY=… betterwright exec "inspect example.com" \
+  --model atlascloud/deepseek-ai/deepseek-v4.1-flash
+
 # Any other OpenAI-compatible /v1 base URL
 BETTERWRIGHT_MODEL_API_KEY=… betterwright exec "inspect example.com" \
   --base-url https://models.example/v1 --model <model-id>
@@ -360,12 +365,13 @@ BETTERWRIGHT_MODEL_API_KEY=… betterwright exec "inspect example.com" \
 | --- | --- | --- | --- |
 | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` (required for runs) | Listing can work without a key; execution needs one |
 | Cerebras | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` (required for runs) | Public catalog without a key; keyed listing includes available account models |
+| Atlas Cloud | `https://api.atlascloud.ai/v1` | `ATLASCLOUD_API_KEY` (required for runs) | Listing needs the key; get one in the [Atlas Cloud console](https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=betterwright) |
 | Ollama | `http://127.0.0.1:11434/v1` | `OLLAMA_API_KEY` (optional) | No key for local defaults |
 | vLLM | `http://127.0.0.1:8000/v1` | `VLLM_API_KEY` (optional) | Start the server with tool-calling flags (below) |
 | Custom | from `--base-url` or `BETTERWRIGHT_MODEL_BASE_URL` | `BETTERWRIGHT_MODEL_API_KEY` (optional) | `--base-url` alone pins the source |
 
 Override a preset URL with `OPENROUTER_BASE_URL`, `OLLAMA_BASE_URL`, or
-`VLLM_BASE_URL`, or `CEREBRAS_BASE_URL`. Use `--api-key-env MY_KEY` when the key lives under another
+`VLLM_BASE_URL`, `CEREBRAS_BASE_URL`, or `ATLASCLOUD_BASE_URL`. Use `--api-key-env MY_KEY` when the key lives under another
 name (CLI flags never accept raw key values). BetterWright refuses to send a
 key to a non-loopback `http://` URL unless `--allow-insecure-model-endpoint`
 is set; HTTPS and loopback HTTP are fine without it.
@@ -399,7 +405,7 @@ model will not work, even if chat completions succeed.
   explicitly with `--model ollama/<id>`.
 - **vLLM** — start the server with `--enable-auto-tool-choice` and the
   `--tool-call-parser` required by the served model.
-- **OpenRouter / custom** — pick models known to support tools; partial
+- **OpenRouter / Atlas Cloud / custom** — pick models known to support tools; partial
   OpenAI compatibility without tools is not enough.
 
 ### Cerebras
@@ -425,6 +431,14 @@ The public model catalog and request formats were checked against the
 and [reasoning documentation](https://inference-docs.cerebras.ai/capabilities/reasoning).
 Automated tests cover the provider's tool loop and message formats. Authenticated
 Cerebras inference was not tested for this release because no API key was supplied.
+
+### Atlas Cloud
+
+[Atlas Cloud](https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=betterwright) is an OpenAI-compatible
+gateway. Use `ATLASCLOUD_API_KEY` and `--model atlascloud/<id>`; ids keep their
+`author/model` form (`atlascloud/deepseek-ai/deepseek-v4.1-flash`). It has no bare-id
+default, so name the model; `betterwright models atlascloud` lists the ids
+available to your key. Chat Completions is the default protocol.
 
 ### Native Claude, Codex, Grok, and Gemini
 
@@ -586,7 +600,7 @@ For a preset-compatible endpoint, prefer `endpointModel`:
 import { endpointModel, runAgentTask } from "betterwright/agent";
 
 const model = endpointModel({
-  source: "ollama",          // openrouter | cerebras | ollama | vllm | custom
+  source: "ollama",          // openrouter | cerebras | atlascloud | ollama | vllm | custom
   model: "qwen3.8:27b",
   // baseURL: "http://127.0.0.1:11434/v1",  // optional override
 });

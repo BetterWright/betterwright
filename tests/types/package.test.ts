@@ -195,7 +195,7 @@ const customEndpointAdapter: AgentModel = endpointModel({
   model: "vendor/opaque-id",
 });
 const endpointModels: Promise<{
-  source: "openrouter" | "cerebras" | "ollama" | "vllm" | "mlx" | "custom";
+  source: "openrouter" | "cerebras" | "atlascloud" | "ollama" | "vllm" | "mlx" | "custom";
   baseURL: string;
   models: string[];
 }> = listEndpointModels({ source: "vllm" });

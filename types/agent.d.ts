@@ -260,6 +260,7 @@ export function openaiModel(options: OpenAIModelOptions): AgentModel;
 export type ModelEndpointSource =
   | "openrouter"
   | "cerebras"
+  | "atlascloud"
   | "ollama"
   | "vllm"
   | "mlx"
@@ -285,7 +286,7 @@ export function endpointSourceName(value: string): ModelEndpointSource;
 
 /**
  * Sources probed during bare-id model discovery: the loopback runtimes always,
- * OpenRouter/Cerebras only when their API key is set (their probes are remote calls).
+ * OpenRouter/Cerebras/Atlas Cloud only when their API key is set (their probes are remote calls).
  */
 export function endpointDiscoverySources(): ModelEndpointSource[];
 

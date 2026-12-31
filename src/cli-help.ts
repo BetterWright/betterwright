@@ -351,9 +351,9 @@ Options:
 
 List the models reachable right now. With no source, probes the native backends
 (Claude, Codex, Grok, Gemini) plus any local Ollama, vLLM, or MLX server, and
-OpenRouter/Cerebras when keyed.
+OpenRouter/Cerebras/Atlas Cloud when keyed.
 
-Sources: openrouter | cerebras | ollama | vllm | mlx | local
+Sources: openrouter | cerebras | atlascloud | ollama | vllm | mlx | local
 
 Options:
   --base-url <url>       an OpenAI-compatible endpoint to query

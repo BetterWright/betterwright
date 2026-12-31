@@ -266,8 +266,9 @@ need no sign-in. See [agent.md](agent.md#signing-in-betterwright-auth).
 
 Lists the models reachable right now: native backends (Claude, Codex, Grok,
 Gemini) plus local Ollama/vLLM/MLX servers, OpenRouter when `OPENROUTER_API_KEY`
-is set, and Cerebras when `CEREBRAS_API_KEY` is set. `source` limits the list
-to `openrouter`, `cerebras`, `ollama`, `vllm`, `mlx`, or `local`.
+is set, Cerebras when `CEREBRAS_API_KEY` is set, and Atlas Cloud when
+`ATLASCLOUD_API_KEY` is set. `source` limits the list
+to `openrouter`, `cerebras`, `atlascloud`, `ollama`, `vllm`, `mlx`, or `local`.
 `betterwright models cerebras` can query the public catalog without a key.
 `--base-url <url>` queries a custom endpoint, `--api-key-env <name>` supplies
 its key, `--json` prints the machine-readable catalog. See

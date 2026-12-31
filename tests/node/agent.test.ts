@@ -1707,6 +1707,42 @@ test("OpenRouter preset supplies attribution headers and requires its API key", 
   assert.equal(captured.headers["X-OpenRouter-Title"], "BetterWright");
 });
 
+test("Atlas Cloud preset keeps slashed model ids and requires its API key", async () => {
+  assert.throws(
+    () =>
+      endpointModel({
+        source: "atlascloud",
+        model: "deepseek-ai/deepseek-v4.1-flash",
+        apiKey: "",
+      }),
+    /Atlas Cloud needs an API key.*ATLASCLOUD_API_KEY/,
+  );
+
+  let captured;
+  const model = endpointModel({
+    source: "atlascloud",
+    model: "deepseek-ai/deepseek-v4.1-flash",
+    apiKey: "atlas-key",
+    fetchImpl: async (url, init) => {
+      captured = { url, headers: init.headers, body: JSON.parse(init.body) };
+      return {
+        ok: true,
+        async json() {
+          return {
+            choices: [{ message: { content: "done" }, finish_reason: "stop" }],
+          };
+        },
+      };
+    },
+  });
+  const out = await model.complete({ system: "SYS", messages: [], tools: [] });
+
+  assert.equal(out.text, "done");
+  assert.equal(captured.url, "https://api.atlascloud.ai/v1/chat/completions");
+  assert.equal(captured.headers.authorization, "Bearer atlas-key");
+  assert.equal(captured.body.model, "deepseek-ai/deepseek-v4.1-flash");
+});
+
 test("custom endpoint validation is helpful and protects non-local API keys", () => {
   assert.throws(
     () => endpointModel({ source: "custom", model: "model-id" }),
@@ -1827,6 +1863,12 @@ test("listEndpointModels normalizes standard and Ollama-style model lists", asyn
 });
 
 test("endpoint preset defaults stay stable", () => {
+  assert.equal(
+    MODEL_ENDPOINT_PRESETS.atlascloud.baseURL,
+    "https://api.atlascloud.ai/v1",
+  );
+  assert.equal(MODEL_ENDPOINT_PRESETS.atlascloud.apiKeyEnv, "ATLASCLOUD_API_KEY");
+  assert.equal(MODEL_ENDPOINT_PRESETS.atlascloud.baseURLEnv, "ATLASCLOUD_BASE_URL");
   assert.equal(
     MODEL_ENDPOINT_PRESETS.openrouter.baseURL,
     "https://openrouter.ai/api/v1",
