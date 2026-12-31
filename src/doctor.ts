@@ -227,6 +227,7 @@ export function modelReadiness({ env = process.env, auth = null }: any = {}) {
   }
   if (env.OPENROUTER_API_KEY) sources.push("openrouter (OPENROUTER_API_KEY)");
   if (env.CEREBRAS_API_KEY) sources.push("cerebras (CEREBRAS_API_KEY)");
+  if (env.ATLASCLOUD_API_KEY) sources.push("atlascloud (ATLASCLOUD_API_KEY)");
   if (env.XAI_API_KEY || env.GROK_API_KEY) sources.push("grok (API key)");
   if (env.OPENAI_API_KEY) sources.push("codex (OPENAI_API_KEY)");
   if (env.GEMINI_API_KEY || env.GOOGLE_API_KEY) sources.push("gemini (GEMINI_API_KEY)");
@@ -302,7 +303,7 @@ export function preferredModelId({ env = process.env, auth = null }: any = {}) {
       configured: true,
     };
   }
-  // OpenRouter, Ollama, vLLM, and MLX have no bare-id default — a model there
+  // OpenRouter, Atlas Cloud, Ollama, vLLM, and MLX have no bare-id default — a model there
   // has to be named `source/id` — so they are usable but cannot supply a default.
   return { model: "claude-opus-5-6", reason: "default", configured: false };
 }
@@ -317,7 +318,7 @@ export function modelSetupHint({ env = process.env, auth = null }: any = {}) {
     // backend is configured" here would be false and would leave them stuck.
     return (
       `A model backend is available (${sources.join(", ")}), but those sources have no default model id.\n` +
-      "  Name one:  --model openrouter/<id>   (or ollama/<id>, vllm/<id>, mlx/<id>)\n" +
+      "  Name one:  --model openrouter/<id>   (or atlascloud/<id>, ollama/<id>, vllm/<id>, mlx/<id>)\n" +
       "  List them: betterwright models"
     );
   }

@@ -9,6 +9,13 @@ Releases before 1.1.3 predate this file; their notes live on the
 
 ## [Unreleased]
 
+### Added
+
+- Built-in agent: `atlascloud` model source for the Atlas Cloud OpenAI-compatible
+  gateway (`ATLASCLOUD_API_KEY`, optional `ATLASCLOUD_BASE_URL`). Use
+  `--model atlascloud/<author/model>`; it joins keyed discovery, `betterwright
+  models`, and `doctor`.
+
 ## [2.10.0] - 2026-12-21
 
 ### Added

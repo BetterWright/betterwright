@@ -230,6 +230,12 @@ export const MODEL_ENDPOINT_PRESETS = Object.freeze({
     apiKeyEnv: "CEREBRAS_API_KEY",
     requiresApiKey: true,
   }),
+  atlascloud: Object.freeze({
+    baseURL: "https://api.atlascloud.ai/v1",
+    baseURLEnv: "ATLASCLOUD_BASE_URL",
+    apiKeyEnv: "ATLASCLOUD_API_KEY",
+    requiresApiKey: true,
+  }),
   openrouter: Object.freeze({
     baseURL: "https://openrouter.ai/api/v1",
     baseURLEnv: "OPENROUTER_BASE_URL",
@@ -1672,12 +1678,13 @@ export function endpointSourceName(value) {
     .replace(/[-_ ]/g, "");
   if (name === "openrouter") return "openrouter";
   if (name === "cerebras") return "cerebras";
+  if (name === "atlascloud") return "atlascloud";
   if (name === "ollama") return "ollama";
   if (name === "vllm") return "vllm";
   if (name === "mlx") return "mlx";
   if (name === "custom") return "custom";
   throw new Error(
-    `Unknown model source "${value}". Use openrouter, cerebras, ollama, vllm, mlx, or custom.`,
+    `Unknown model source "${value}". Use openrouter, cerebras, atlascloud, ollama, vllm, mlx, or custom.`,
   );
 }
 
@@ -1712,6 +1719,7 @@ export function endpointDiscoverySources() {
   const sources = ["ollama", "vllm", "mlx"];
   if (process.env.OPENROUTER_API_KEY) sources.push("openrouter");
   if (process.env.CEREBRAS_API_KEY) sources.push("cerebras");
+  if (process.env.ATLASCLOUD_API_KEY) sources.push("atlascloud");
   return sources;
 }
 
@@ -1719,7 +1727,7 @@ export function endpointDiscoverySources() {
 // headroom than the loopback ollama/vllm probes. Exported so the CLI's quick
 // listing uses the same budgets as bare-id discovery.
 export function discoveryTimeoutMs(source) {
-  return ["openrouter", "cerebras"].includes(source) ? 3_000 : 750;
+  return ["openrouter", "cerebras", "atlascloud"].includes(source) ? 3_000 : 750;
 }
 
 function endpointURL(value, source) {
@@ -1789,7 +1797,7 @@ function endpointConfig(
     );
   if (requireApiKey && preset.requiresApiKey && !apiKey)
     throw new Error(
-      `${source === "cerebras" ? "Cerebras" : "OpenRouter"} needs an API key. Set ${preset.apiKeyEnv} or pass --api-key-env <name>.`,
+      `${{ cerebras: "Cerebras", atlascloud: "Atlas Cloud" }[source] || "OpenRouter"} needs an API key. Set ${preset.apiKeyEnv} or pass --api-key-env <name>.`,
     );
   if (
     apiKey &&
@@ -2074,7 +2082,7 @@ export async function resolveModelSelection(model, modelOptions: any = {}) {
   }
   throw new Error(
     `No available model source exposes "${selector}". Run \`betterwright models\`, ` +
-      "or use --model cerebras/<id>, openrouter/<id>, ollama/<id>, vllm/<id>, mlx/<id>, or --base-url <url>.",
+      "or use --model cerebras/<id>, openrouter/<id>, atlascloud/<id>, ollama/<id>, vllm/<id>, mlx/<id>, or --base-url <url>.",
   );
 }
 

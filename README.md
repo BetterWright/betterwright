@@ -72,7 +72,16 @@ betterwright models cerebras
 betterwright exec "Open example.com and summarize the page" --model cerebras/qwen-3.8-27b
 ```
 
-See [harness providers](docs/agent.md#cerebras) for model selection and limitations.
+Atlas Cloud, an OpenAI-compatible gateway, works the same way:
+
+```bash
+export ATLASCLOUD_API_KEY=…
+betterwright models atlascloud
+betterwright exec "Open example.com and summarize the page" --model atlascloud/deepseek-ai/deepseek-v4.1-flash
+```
+
+See [harness providers](docs/agent.md#cerebras) for model selection and limitations;
+get an Atlas Cloud key from its [console](https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=betterwright).
 
 ## Connect an existing agent
 
